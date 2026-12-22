@@ -67,11 +67,16 @@ extension DictationApp {
     @objc func openMain() {
         quick.hide()
         if home == nil {
-            home = NSWindow(contentRect: NSRect(x:0,y:0,width:930,height:590),
+            let window = ShortcutCaptureWindow(contentRect: NSRect(x:0,y:0,width:930,height:590),
                             styleMask:[.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)
+            window.captureKey = { [weak self] in self?.handleShortcutCapture($0) ?? false }
+            window.cancelCapture = { [weak self] in self?.cancelShortcutCapture() }
+            home = window
             home.title = "Voice Dictation"
             home.isReleasedWhenClosed = false
             NotificationCenter.default.addObserver(self,selector:#selector(clearCandidate),name:NSWindow.willCloseNotification,object:home)
+            NotificationCenter.default.addObserver(self,selector:#selector(cancelShortcutCapture),name:NSWindow.willCloseNotification,object:home)
+            NotificationCenter.default.addObserver(self,selector:#selector(cancelShortcutCapture),name:NSWindow.didResignKeyNotification,object:home)
             home.contentView = NSHostingView(rootView: Home(app:self))
             home.contentMinSize = NSSize(width:375,height:445)
             home.center()
@@ -453,6 +458,20 @@ struct Home: View {
     }
 }
 
+// A non-interactive background lets the main window cancel capture when the
+// user clicks elsewhere, even if another Settings field receives focus.
+private struct ShortcutCaptureBounds: NSViewRepresentable {
+    final class Marker: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            (window as? ShortcutCaptureWindow)?.captureRow = self
+        }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+    func makeNSView(context: Context) -> Marker { Marker() }
+    func updateNSView(_ view: Marker, context: Context) {}
+}
+
 struct Preferences: View {
     private var swapTitle: String {
         if app.keys.count == 2 { return tr("Поменять сочетания местами","Swap shortcuts") }
@@ -461,6 +480,52 @@ struct Preferences: View {
             : tr("Переключить на нажатие","Switch to toggle")
     }
     @ObservedObject var app: DictationApp
+
+    private func shortcutRow(_ mode: ShortcutMode) -> some View {
+        let capture = app.shortcutCapture.flatMap { $0.mode == mode ? $0 : nil }
+        return VStack(alignment:.leading, spacing:6) {
+            LabeledContent(mode.title) {
+                HStack(spacing:6) {
+                    if let capture {
+                        Button(capture.pending?.title ?? tr("Нажми сочетание…","Press shortcut…")) {
+                            app.configureShortcut(mode)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("shortcut-capture-\(mode.storageKey)")
+                        Button(action:app.saveShortcutCapture) { Image(systemName:"checkmark") }
+                            .disabled(capture.pending == nil)
+                            .help(tr("Сохранить сочетание","Save shortcut"))
+                            .accessibilityLabel(tr("Сохранить сочетание","Save shortcut"))
+                        Button(action:app.cancelShortcutCapture) { Image(systemName:"xmark") }
+                            .help(tr("Отменить изменение","Cancel change"))
+                            .accessibilityLabel(tr("Отменить изменение","Cancel change"))
+                    } else {
+                        Button(app.keys[mode]?.shortcut.title ?? tr("Назначить…","Assign…")) {
+                            app.configureShortcut(mode)
+                        }
+                        .accessibilityIdentifier("shortcut-edit-\(mode.storageKey)")
+                        if app.keys[mode] != nil {
+                            Button { app.clearShortcut(mode) } label: { Image(systemName:"xmark.circle") }
+                                .help(tr("Отключить сочетание","Remove shortcut"))
+                                .accessibilityLabel(tr("Отключить сочетание","Remove shortcut"))
+                                .disabled(app.shortcutCapture != nil)
+                        }
+                    }
+                }.buttonStyle(.bordered)
+            }
+            if let capture {
+                if let warning = capture.warning {
+                    Text(warning).font(.caption).foregroundStyle(.secondary)
+                }
+                if let error = capture.error {
+                    Text(error).font(.caption).foregroundStyle(.red)
+                }
+            }
+        }.background {
+            if capture != nil { ShortcutCaptureBounds() }
+        }
+    }
+
     var body: some View {
         VStack {
             Form {
@@ -474,14 +539,11 @@ struct Preferences: View {
                 }
                 Section(tr("Горячие клавиши","Keyboard shortcuts")) {
                     ForEach(ShortcutMode.allCases,id:\.self) { mode in
-                        LabeledContent(mode.title) {
-                            Button(app.keys[mode]?.shortcut.title ?? tr("Назначить…","Assign…")) {
-                                app.configureShortcut(mode)
-                            }
-                        }
+                        shortcutRow(mode)
                     }
                     if !app.keys.isEmpty {
                         Button(swapTitle,action:app.swapShortcuts)
+                            .disabled(app.shortcutCapture != nil)
                     }
                     Text(tr("Удерживай первое сочетание, пока говоришь. Второе нажми один раз для начала и ещё раз для остановки.",
                             "Hold the first shortcut while speaking. Press the second once to start and again to stop."))

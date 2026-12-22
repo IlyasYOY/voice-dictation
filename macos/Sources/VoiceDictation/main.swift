@@ -40,7 +40,10 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
     @Published private(set) var detail: Detail?
     func showDetail(_ page: Detail?) {
         guard detail != page else { return }
-        if detail == .preferences { candidate = "" }
+        if detail == .preferences {
+            candidate = ""
+            cancelShortcutCapture()
+        }
         if page != nil { playback.stop() }
         detail = page
     }
@@ -59,7 +62,7 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
     let quick = QuickPanel()
     let defaults: UserDefaults
     let check: UICheck?
-    let settings = ShortcutWindow()
+    @Published private(set) var shortcutCapture: ShortcutCapture?
     var copyID: UUID?
     @Published var requestingMic = false
     init(check: UICheck? = nil) {
@@ -124,13 +127,6 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
             } catch { message = tr("Не удалось открыть словарь","Could not open vocabulary") }
         }
         dot.connect(self)
-        settings.record = { [weak self] key in
-            guard let self else { return OSStatus(eventNotHandledErr) }
-            let status = self.register(key, mode:self.settings.mode)
-            if status == noErr { self.rebuildMenu() }
-            return status
-        }
-        settings.clear = { [weak self] in if let self { self.clearShortcut(self.settings.mode) } }
         var events = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
                       EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
         let pointer = Unmanaged.passUnretained(self).toOpaque()
@@ -189,7 +185,10 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
         if active == nil && dot.pinned { dot.hide() }
     }
     func applicationDidBecomeActive(_ notification: Notification) { objectWillChange.send() }
-    func applicationDidResignActive(_ notification: Notification) { playback.stop() }
+    func applicationDidResignActive(_ notification: Notification) {
+        cancelShortcutCapture()
+        playback.stop()
+    }
     func applicationWillTerminate(_ notification: Notification) {
         dot.stopPreview()
         TemporaryPaste.finishPending()
@@ -202,9 +201,9 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
         guard let mode = keys.first(where:{ $0.value.id == id })?.key else { return }
         if down {
             guard pressed.insert(id).inserted else { return }
-            if settings.isVisible {
-                if mode == settings.mode { settings.showTestResult() }
-                else if settings.pending == nil { settings.feedback.stringValue = mode.inUse }
+            if shortcutCapture != nil {
+                // Registered combinations arrive via Carbon rather than keyDown.
+                if let key = keys[mode]?.shortcut { captureShortcut(key) }
                 return
             }
             // Only the shortcut that started a recording may stop it.
@@ -255,7 +254,7 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
         }
     }
     func swapShortcuts() {
-        guard active == nil, !settings.isVisible, !keys.isEmpty else { return }
+        guard active == nil, shortcutCapture == nil, !keys.isEmpty else { return }
         let hold = keys[.hold]
         keys[.hold] = keys[.press]
         keys[.press] = hold
@@ -353,10 +352,38 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
     @objc func configurePress() { configureShortcut(.press) }
     func configureShortcut(_ mode:ShortcutMode) {
         guard active == nil else { return }
-        settings.mode = mode
-        settings.display(keys[mode]?.shortcut)
-        NSApp.activate()
-        settings.makeKeyAndOrderFront(nil)
+        openPreferences()
+        shortcutCapture = ShortcutCapture(mode:mode)
+    }
+
+    func handleShortcutCapture(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, shortcutCapture != nil else { return false }
+        if !event.isARepeat { captureShortcut(Hotkey(event)) }
+        return true
+    }
+
+    private func captureShortcut(_ key: Hotkey) {
+        guard var capture = shortcutCapture else { return }
+        capture.pending = key
+        capture.error = nil
+        shortcutCapture = capture
+    }
+
+    @objc func cancelShortcutCapture() {
+        if shortcutCapture != nil { shortcutCapture = nil }
+    }
+
+    func saveShortcutCapture() {
+        guard var capture = shortcutCapture, let key = capture.pending else { return }
+        let result = register(key, mode:capture.mode)
+        if result == noErr {
+            cancelShortcutCapture()
+            rebuildMenu()
+        } else {
+            capture.error = Hotkey.failureMessage(result) + " " +
+                tr("Прежнее сочетание не изменено.","Previous shortcut unchanged.")
+            shortcutCapture = capture
+        }
     }
     @objc func accessibility() {
         if AXIsProcessTrusted() { flash(tr("Вставка разрешена","Access granted")); return }
@@ -470,7 +497,7 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
         if recording != nil { stop(); return }
         guard active == nil, setup == nil, unsaved == nil else { return }
         guard history != nil else { flash(tr("История недоступна","History unavailable")); return }
-        settings.orderOut(nil)
+        cancelShortcutCapture()
         candidate = ""
         if let check {
             if check.denied { microphoneDenied() } else { start() }
