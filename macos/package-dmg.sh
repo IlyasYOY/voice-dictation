@@ -2,7 +2,7 @@
 # Wrap an already signed app without changing its signature or launching it.
 set -euo pipefail
 umask 077
-[[ $# -eq 2 ]] || { echo "Usage: bash macos/package-dmg.sh SIGNED_ZIP OUTPUT_DMG" >&2; exit 2; }
+[[ $# -eq 2 || $# -eq 3 ]] || { echo "Usage: bash macos/package-dmg.sh SIGNED_ZIP OUTPUT_DMG [SOURCE_INFO_PLIST]" >&2; exit 2; }
 archive="$1"
 output="$2"
 [[ "$output" == *.dmg && ! -e "$output" && ! -L "$output" ]] || {
@@ -28,6 +28,13 @@ test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Inf
   io.github.ilyasyoy.voicedictation.mac
 /usr/bin/codesign --verify --strict "$app"
 /usr/bin/lipo "$app/Contents/MacOS/VoiceDictation" -verify_arch arm64
+# For main releases, check the signed bundle's version against the exact
+# source checkout. Preview builds may come from a different PR revision.
+if [[ $# -eq 3 ]]; then
+  version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$3")"
+  build="$(python3 "$script_dir/prepare-release.py" version "$3" "$version")"
+  test "$(python3 "$script_dir/prepare-release.py" version "$app/Contents/Info.plist" "$version")" = "$build"
+fi
 # The temporary parent stays private. The mounted app directories should be
 # traversable even when the downloader is not the runner's user.
 chmod 755 "$tmp/payload"

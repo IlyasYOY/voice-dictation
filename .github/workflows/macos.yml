@@ -219,7 +219,11 @@ jobs:
           archive=Voice-Dictation-macOS-arm64-local-signed.zip
           (cd signing-output && /usr/bin/shasum -a 256 "$archive" | /usr/bin/cmp -s - SHA256SUMS)
           mkdir disk-image
-          bash macos/package-dmg.sh "signing-output/$archive" disk-image/Voice-Dictation-macOS-arm64.dmg
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            bash macos/package-dmg.sh "signing-output/$archive" disk-image/Voice-Dictation-macOS-arm64.dmg macos/Info.plist
+          else
+            bash macos/package-dmg.sh "signing-output/$archive" disk-image/Voice-Dictation-macOS-arm64.dmg
+          fi
           (cd disk-image && /usr/bin/shasum -a 256 Voice-Dictation-macOS-arm64.dmg > SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
