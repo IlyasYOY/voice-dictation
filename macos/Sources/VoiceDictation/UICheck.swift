@@ -32,7 +32,7 @@ final class UICheck {
         let args = CommandLine.arguments
         guard args.contains("--exercise-ui") else { return nil }
         guard args.count == 6, args[1] == "--exercise-ui", let id = UUID(uuidString: args[4]),
-              ["start", "restart", "textedit", "desktop", "desktop-toggle", "motion", "quick", "quick-restart", "chrome"].contains(args[5]) else { throw Failure("Invalid check parameters") }
+              ["start", "restart", "textedit", "desktop", "desktop-toggle", "motion", "quick", "quick-restart", "chrome", "shortcuts"].contains(args[5]) else { throw Failure("Invalid check parameters") }
         return try UICheck(fixtures: URL(fileURLWithPath: args[2]), output: URL(fileURLWithPath: args[3]),
                            id: id, restart: ["restart","quick-restart"].contains(args[5]))
     }
@@ -132,7 +132,7 @@ final class UICheck {
         else { throw Failure("Menu: " + title) }
         menu.performActionForItem(at: menu.index(of: item))
     }
-    @MainActor private func configure(_ window: ShortcutWindow, _ code: Int, _ name: String,
+    @MainActor private func configure(_ window: NSWindow, _ code: Int, _ name: String,
                                       _ flags: NSEvent.ModifierFlags = [.command, .option, .control]) throws {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
@@ -156,7 +156,11 @@ final class UICheck {
             try await Task.sleep(for: .milliseconds(450))
             print("AX=\(AXIsProcessTrusted()) post=\(CGPreflightPostEventAccess()) local=\(LocalSpeech.installed)")
             guard let history = app.history else { throw Failure("History") }
-            if CommandLine.arguments.last == "chrome" {
+            if CommandLine.arguments.last == "shortcuts" {
+                defer { defaults.removePersistentDomain(forName:suite) }
+                try await exerciseInlineShortcuts(app)
+                print("PASS inline shortcuts")
+            } else if CommandLine.arguments.last == "chrome" {
                 defer {defaults.removePersistentDomain(forName:suite)}
                 try await exerciseChrome(app)
                 print("PASS Chrome")
@@ -215,7 +219,7 @@ final class UICheck {
             } else if CommandLine.arguments.last == "textedit" {
                 defer { defaults.removePersistentDomain(forName: suite) }
                 app.finishIntro()
-                app.settings.close()
+                app.cancelShortcutCapture()
                 try await exerciseTextEdit(app)
                 print("PASS TextEdit")
             } else if restart {
@@ -230,16 +234,18 @@ final class UICheck {
                 try checkDivider(app.home, at:restored)
                 print("PASS restored split at \(restored) of \(width)")
                 try require(app.keys[.hold] != nil && app.keys[.hold]?.shortcut.code == UInt32(kVK_ANSI_J)
-                            && !app.settings.isVisible, "Shortcut restore")
+                            && app.shortcutCapture == nil, "Shortcut restore")
                 try require(history.rows.contains { $0.text?.hasPrefix("A rainbow") == true }
                             && history.rows.allSatisfy { FileManager.default.fileExists(atPath: history.audio($0.id).path) },
                             "History restore")
                 try require(app.keys[.press]?.shortcut.code == UInt32(kVK_ANSI_K),"Toggle restore")
                 app.configurePress()
-                app.settings.skip.performClick(nil)
+                app.cancelShortcutCapture()
+                app.clearShortcut(.press)
                 try require(app.keys[.press] == nil && app.keys[.hold] != nil && defaults.data(forKey:"pressShortcut") == nil,"Disable toggle only")
                 app.configure()
-                app.settings.skip.performClick(nil)
+                app.cancelShortcutCapture()
+                app.clearShortcut(.hold)
                 try require(app.keys[.hold] == nil && defaults.data(forKey: "shortcut") == nil, "Disable")
                 defaults.removePersistentDomain(forName: suite)
                 print("PASS restart rows=\(history.rows.count), hotkey restore and disable")
@@ -728,9 +734,13 @@ final class UICheck {
         print("PASS TextEdit selection replacement")
     }
 
-    @MainActor private func checkConflict(_ app: DictationApp) throws {
-        let window = app.settings
-        let saved = defaults.data(forKey: "shortcut")
+    @MainActor private func screenshot(_ app: DictationApp, _ name: String) async throws {
+        try await Task.sleep(for:.milliseconds(180))
+        try capture(app.home, name)
+    }
+
+    @MainActor private func checkConflict(_ app: DictationApp) async throws {
+        let saved = defaults.data(forKey:"shortcut")
         let old = app.holdID
         var blocker: EventHotKeyRef?
         let result = RegisterEventHotKey(UInt32(kVK_ANSI_L), UInt32(cmdKey | controlKey | optionKey),
@@ -738,69 +748,145 @@ final class UICheck {
                                          GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &blocker)
         guard result == noErr, let blocker else { throw Failure("Reserve conflict key: \(result)") }
         defer { UnregisterEventHotKey(blocker) }
-        window.change.performClick(nil)
-        try configure(window, kVK_ANSI_L, "l")
-        try require(app.holdID == old && window.listening && app.keys[.hold] != nil
-                    && defaults.data(forKey: "shortcut") == saved, "Conflict must preserve binding")
-        try require(window.feedback.stringValue.contains("занято"), "Conflict: " + window.feedback.stringValue)
-        try capture(window, "shortcut-conflict")
+        app.configure()
+        try configure(app.home, kVK_ANSI_L, "l")
+        app.saveShortcutCapture()
+        try require(app.holdID == old && app.shortcutCapture?.error != nil && app.keys[.hold] != nil
+                    && defaults.data(forKey:"shortcut") == saved, "Conflict must preserve binding")
+        try require(app.shortcutCapture?.error?.contains("занято") == true,"Conflict feedback")
+        try await screenshot(app,"shortcut-conflict")
+        app.cancelShortcutCapture()
         print("PASS Carbon conflict preserved active and stored key")
     }
 
     @MainActor private func checkShortcutChoices(_ app: DictationApp) async throws {
-        let window = app.settings
-        try checkConflict(app)
+        try await checkConflict(app)
         let attempt = app.nextHotkeyId
-        try configure(window, kVK_Space, " ", .option)
-        try require(window.pending == nil && app.nextHotkeyId == attempt + 1, "Option-Space reached Carbon")
+        app.configure()
+        try configure(app.home, kVK_Space, " ", .option)
+        try require(app.shortcutCapture?.pending?.title == "⌥Space" && app.nextHotkeyId == attempt,"Option-Space staged")
+        app.saveShortcutCapture()
+        try require(app.nextHotkeyId == attempt + 1,"Option-Space reached Carbon")
         if app.holdID == attempt {
-            try require(app.keys[.hold]?.shortcut.title == "⌥Space" && !window.listening, "Option-Space display")
-            try await press(app.holdID)
-            try require(app.active == nil && window.feedback.stringValue.contains("работает"), "Option-Space test")
-            print("PASS Option-Space registered and tested")
+            try require(app.keys[.hold]?.shortcut.title == "⌥Space" && app.shortcutCapture == nil,"Option-Space saved")
+            print("PASS Option-Space registered")
         } else {
-            try require(window.listening && app.keys[.hold]?.shortcut.code == UInt32(kVK_ANSI_K), "System refusal")
-            print("Option-Space reached macOS: " + window.feedback.stringValue)
+            try require(app.shortcutCapture?.error != nil && app.keys[.hold]?.shortcut.code == UInt32(kVK_ANSI_K),"System refusal")
+            app.cancelShortcutCapture()
+            print("Option-Space refused by macOS")
         }
-        try capture(window, "shortcut-option-space")
+        try await screenshot(app,"shortcut-option-space")
 
         for (code, name, flags) in [(kVK_F17, "\u{F714}", NSEvent.ModifierFlags()),
                                      (kVK_F18, "\u{F715}", NSEvent.ModifierFlags.shift)] {
             let previous = app.holdID
-            let stored = defaults.data(forKey: "shortcut")
+            let stored = defaults.data(forKey:"shortcut")
             let next = app.nextHotkeyId
-            window.change.performClick(nil)
-            try configure(window, code, name, flags)
-            try require(window.pending?.code == UInt32(code) && app.nextHotkeyId == next
-                        && defaults.data(forKey: "shortcut") == stored, "No registration before confirmation")
+            app.configure()
+            try configure(app.home, code, name, flags)
+            try require(app.shortcutCapture?.pending?.code == UInt32(code) && app.nextHotkeyId == next
+                        && defaults.data(forKey:"shortcut") == stored, "No registration before confirmation")
+            try require(app.shortcutCapture?.warning?.contains("набору") == true,"Warning visible")
+            if flags.isEmpty { try await screenshot(app,"shortcut-confirm") }
             try await press(previous)
-            try require(window.pending != nil && window.feedback.stringValue.contains("набору"), "Warning visible")
-            if flags.isEmpty { try capture(window, "shortcut-confirm") }
-            window.skip.performClick(nil)
-            try require(window.pending == nil && app.holdID == previous
-                        && defaults.data(forKey: "shortcut") == stored, "Cancel keeps previous shortcut")
-            window.change.performClick(nil)
-            try configure(window, code, name, flags)
-            window.done.performClick(nil)
+            try require(app.active == nil && app.shortcutCapture != nil,"Existing hotkey captured without starting dictation")
+            app.cancelShortcutCapture()
+            try require(app.shortcutCapture == nil && app.holdID == previous
+                        && defaults.data(forKey:"shortcut") == stored, "Cancel keeps previous shortcut")
+            app.configure()
+            try configure(app.home, code, name, flags)
+            app.saveShortcutCapture()
             try require(app.holdID == next && app.keys[.hold]?.shortcut.code == UInt32(code)
-                        && window.pending == nil, "Confirmed shortcut: " + window.feedback.stringValue)
-            print("PASS \(window.current.stringValue) cancel and confirm")
+                        && app.shortcutCapture == nil,"Confirmed shortcut")
+            print("PASS single/shift key cancel and confirm")
         }
-        window.change.performClick(nil)
-        try configure(window, kVK_Escape, "\u{1B}", [])
-        try require(window.pending?.isPlainEscape == true && window.isVisible, "Esc confirmation")
-        try capture(window, "shortcut-escape")
-        window.done.performClick(nil)
-        try require(app.keys[.hold]?.shortcut.isPlainEscape == true, "Assign Esc")
-        window.close()
+        app.configure()
+        try configure(app.home,kVK_Escape,"\u{1B}",[])
+        try require(app.shortcutCapture?.pending?.isPlainEscape == true,"Esc confirmation")
+        try await screenshot(app,"shortcut-escape")
+        app.saveShortcutCapture()
+        try require(app.keys[.hold]?.shortcut.isPlainEscape == true,"Assign Esc")
+        app.openHistory()
         try await hold(app)
         try require(app.recording != nil && app.escape == nil && app.dot.status.contains("меню"),
                     "Esc starts without a second cancellation binding")
-        try menu(app, "Отменить диктовку")
+        try menu(app,"Отменить диктовку")
         try await release(app)
-        try require(app.active == nil, "Menu cancellation with Esc bound")
-        try menu(app, "Удержание · Esc…")
+        try require(app.active == nil,"Menu cancellation with Esc bound")
+        try menu(app,"Удержание · Esc…")
         print("PASS hold Esc and menu cancellation")
+    }
+
+    @MainActor private func exerciseInlineShortcuts(_ app: DictationApp) async throws {
+        app.finishIntro()
+        app.openPreferences()
+        let home = app.home!
+        home.setContentSize(NSSize(width:1100,height:680))
+        try await screenshot(app,"shortcut-empty")
+        NSApp.activate(ignoringOtherApps:true)
+        home.makeKeyAndOrderFront(nil)
+        try await Task.sleep(for:.milliseconds(300))
+        try require(home.isKeyWindow,"Test window must be key")
+        app.configure()
+        try require(app.detail == .preferences && app.home === home && app.shortcutCapture?.mode == .hold,
+                    "Capture in existing main window")
+        try await screenshot(app,"shortcut-listening")
+        try require(app.shortcutCapture != nil,"Capture cancelled after layout (key=\(home.isKeyWindow), active=\(NSApp.isActive))")
+        let next = app.nextHotkeyId
+        try configure(home,kVK_ANSI_J,"j")
+        try require(app.shortcutCapture?.pending?.code == UInt32(kVK_ANSI_J) && app.keys[.hold] == nil
+                    && app.nextHotkeyId == next,"Capture must not register before save; pending=\(String(describing:app.shortcutCapture?.pending)), key=\(home.isKeyWindow), active=\(NSApp.isActive)")
+        try await screenshot(app,"shortcut-candidate")
+        app.saveShortcutCapture()
+        try require(app.keys[.hold]?.shortcut.code == UInt32(kVK_ANSI_J)
+                    && app.shortcutCapture == nil && defaults.data(forKey:"shortcut") != nil,"Save hold")
+        app.configurePress()
+        try configure(home,kVK_ANSI_K,"k")
+        app.saveShortcutCapture()
+        try require(app.keys[.press]?.shortcut.code == UInt32(kVK_ANSI_K),"Save toggle")
+        try await screenshot(app,"shortcut-saved")
+
+        let old = app.holdID
+        let stored = defaults.data(forKey:"shortcut")
+        app.configure()
+        try await press(app.keys[.press]!.id)
+        try require(app.active == nil && app.shortcutCapture?.pending?.code == UInt32(kVK_ANSI_K),
+                    "Registered combination captured without starting microphone")
+        app.saveShortcutCapture()
+        try require(app.shortcutCapture?.error != nil && app.holdID == old && defaults.data(forKey:"shortcut") == stored,
+                    "Duplicate preserves old binding")
+        try await screenshot(app,"shortcut-duplicate")
+        app.cancelShortcutCapture()
+        app.configure()
+        try configure(home,kVK_F17,"\u{F714}",[])
+        try require(app.shortcutCapture?.warning != nil,"Single-key warning")
+        try await screenshot(app,"shortcut-warning")
+        app.openHistory()
+        try require(app.shortcutCapture == nil && app.holdID == old,"Leaving settings cancels")
+        app.configure()
+        try configure(home,kVK_ANSI_L,"l")
+        app.cancelShortcutCapture()
+        try require(app.holdID == old && defaults.data(forKey:"shortcut") == stored,"Cancel preserves binding")
+        app.configure()
+        try await Task.sleep(for:.milliseconds(180))
+        let outside = NSPoint(x:2,y:2)
+        guard let row = (home as? ShortcutCaptureWindow)?.captureRow,
+              !row.bounds.contains(row.convert(outside,from:nil)),
+              let click = NSEvent.mouseEvent(with:.leftMouseDown,location:outside,modifierFlags:[],
+                    timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:home.windowNumber,
+                    context:nil,eventNumber:0,clickCount:1,pressure:1) else { throw Failure("Capture row geometry") }
+        home.sendEvent(click)
+        try require(app.shortcutCapture == nil && app.holdID == old,"Click outside cancels capture")
+        app.configure()
+        home.performClose(nil)
+        try require(app.shortcutCapture == nil && app.holdID == old,"Close cancels")
+        app.openPreferences()
+        app.swapShortcuts()
+        try require(app.keys[.press]?.id == old,"Swap preserved binding")
+        app.swapShortcuts()
+        app.clearShortcut(.hold)
+        app.clearShortcut(.press)
+        try require(app.keys.isEmpty && defaults.data(forKey:"shortcut") == nil && defaults.data(forKey:"pressShortcut") == nil,"Clear both")
     }
 
     @MainActor private func exerciseCloud(_ app: DictationApp, _ history: History) async throws {
@@ -1062,7 +1148,7 @@ final class UICheck {
     }
 
     @MainActor private func exercise(_ app: DictationApp, _ history: History) async throws {
-        let window = app.settings
+        let window = app.home!
         if !AXIsProcessTrusted() { try require(Editor.capture() == nil, "Untrusted AX") }
         try require(app.keys[.hold]?.shortcut == nil && app.detail == .preferences && app.home.isVisible && NSApp.activationPolicy() == .regular, "First run")
         try capture(app.home, "welcome")
@@ -1096,33 +1182,31 @@ final class UICheck {
         try require(app.active == nil, "Cancel from panel")
         app.pin(false)
         try menu(app, "Удержание · Назначить…")
-        try require(window.isVisible, "Shortcut window")
-        try capture(window, "01-setup")
-        try configure(window, kVK_ANSI_K, "k")
-        try require(app.keys[.hold]?.shortcut.code == UInt32(kVK_ANSI_K), "Shortcut K")
+        try require(app.home === window && app.shortcutCapture?.mode == .hold,"Inline capture")
+        try await screenshot(app,"01-setup")
+        try configure(window,kVK_ANSI_K,"k")
+        app.saveShortcutCapture()
+        try require(app.keys[.hold]?.shortcut.code == UInt32(kVK_ANSI_K),"Shortcut K")
         let old = app.holdID
         try await checkShortcutChoices(app)
-        window.change.performClick(nil)
-        try configure(window, kVK_ANSI_J, "j")
-        try require(app.holdID != old && app.keys[.hold]?.shortcut.code == UInt32(kVK_ANSI_J), "Replace")
-        try await press(app.holdID)
-        try require(window.feedback.stringValue.contains("работает") && app.active == nil, "Shortcut test")
-        try capture(window, "02-shortcut")
-        window.close()
+        try configure(window,kVK_ANSI_J,"j")
+        app.saveShortcutCapture()
+        try require(app.holdID != old && app.keys[.hold]?.shortcut.code == UInt32(kVK_ANSI_J),"Replace")
+        try await screenshot(app,"02-shortcut")
+        app.openHistory()
         try await press(old)
-        try require(app.active == nil, "Old shortcut")
-        print("PASS shortcut replacement, settings test, stale event")
+        try require(app.active == nil,"Old shortcut")
+        print("PASS shortcut replacement and stale event")
         let holdID = app.holdID
         app.swapShortcuts()
         try require(app.keys[.hold] == nil && app.keys[.press]?.id == holdID,"Change mode without rebinding")
         app.swapShortcuts()
         try menu(app,"Нажатие · Назначить…")
         try configure(window,kVK_ANSI_K,"k")
+        app.saveShortcutCapture()
         guard let toggleID = app.keys[.press]?.id else { throw Failure("Assign toggle") }
-        try await press(toggleID)
-        try require(window.feedback.stringValue.contains("работает") && app.active == nil,"Test toggle without recording")
-        try capture(window,"toggle-shortcut")
-        window.close()
+        try await screenshot(app,"toggle-shortcut")
+        app.openHistory()
         try require(app.register(app.keys[.hold]!.shortcut,mode:.press) == OSStatus(eventHotKeyExistsErr)
                     && app.keys[.press]?.id == toggleID && app.holdID == holdID,"Reject duplicate without loss")
         app.swapShortcuts()

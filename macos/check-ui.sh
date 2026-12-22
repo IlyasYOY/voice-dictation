@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-if [[ "${1:-}" == "--chrome" || "${1:-}" == "--textedit" || "${1:-}" == "--access" ]]; then
+if [[ "${1:-}" == "--chrome" || "${1:-}" == "--textedit" || "${1:-}" == "--access" || "${1:-}" == "--shortcuts" ]]; then
     set -- "$PWD/.build/voice/Voice Dictation.app" "$PWD/.build/fixtures" "$1"
 fi
 app="${1:-$PWD/.build/voice/Voice Dictation.app}"
@@ -39,6 +39,7 @@ fi
 if otool -L "$app/Contents/MacOS/$exe" | grep -q Speech.framework; then exit 1; fi
 phases=(start restart)
 if [[ "${3:-}" == "--chrome" ]]; then phases=(chrome); fi
+if [[ "${3:-}" == "--shortcuts" ]]; then phases=(shortcuts); fi
 if [[ "${3:-}" == "--textedit" ]]; then
     phases=(textedit)
     # Install the status item at launch so it has a window before testing focus.
@@ -49,7 +50,9 @@ for phase in "${phases[@]}"; do
     log="$out/$id-$phase.log"
     open -n -W --stdout "$log" --stderr "$log.errors" "$app" --args --exercise-ui "$fixtures" "$out" "$id" "$phase"
     cat "$log"
-    if [[ "$phase" == chrome ]]; then
+    if [[ "$phase" == shortcuts ]]; then
+        grep -qx "PASS inline shortcuts" "$log"
+    elif [[ "$phase" == chrome ]]; then
         grep -qx "PASS Chrome" "$log"
     elif [[ "$phase" == textedit ]]; then
         for scenario in cancel move insert; do
