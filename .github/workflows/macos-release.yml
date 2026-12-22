@@ -1,0 +1,106 @@
+name: Publish macOS release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact CFBundleShortVersionString (e.g. 0.1.1)
+        required: true
+        type: string
+      source_run_id:
+        description: Successful macOS checks main push run for the dispatch SHA
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: macos-publication
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    # Only the repository owner can publish via protected main. No branch preview
+    # or workflow_run event can start this controller.
+    if: >-
+      github.repository_id == '1438924211' &&
+      github.repository_owner_id == '18665585' &&
+      github.repository == 'IlyasYOY/voice-dictation' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor_id == github.repository_owner_id &&
+      github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      artifact_id: ${{ steps.pin.outputs.artifact_id }}
+      artifact_sha: ${{ steps.pin.outputs.artifact_sha }}
+      dmg_sha: ${{ steps.pin.outputs.dmg_sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: pin
+        name: Verify exact successful main run, signed DMG and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          python3 macos/prepare-release.py version macos/Info.plist "$VERSION"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          dir="$(mktemp -d)"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" > "$dir/run.json"
+          attempt="$(jq -er '.run_attempt' "$dir/run.json")"
+          [[ "$attempt" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/attempts/$attempt/jobs?per_page=100" > "$dir/jobs.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts?per_page=100" > "$dir/artifacts.json"
+          read -r artifact_id artifact_sha < <(
+            python3 macos/prepare-release.py select "$dir/run.json" "$dir/jobs.json" "$dir/artifacts.json" \
+              "$SOURCE_RUN_ID" "$GITHUB_SHA" "$attempt"
+          )
+          dmg_sha="$(bash macos/download-release-artifact.sh "$artifact_id" "$artifact_sha" "$dir/payload")"
+          {
+            printf 'artifact_id=%s\n' "$artifact_id"
+            printf 'artifact_sha=%s\n' "$artifact_sha"
+            printf 'dmg_sha=%s\n' "$dmg_sha"
+          } >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # This job does not sign, execute, or mount any downloaded app. The trusted
+    # main signing + disk-image jobs already checked its bundle and signature.
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Download pinned bytes and publish immutable-by-version assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          ARTIFACT_ID: ${{ needs.validate.outputs.artifact_id }}
+          ARTIFACT_SHA: ${{ needs.validate.outputs.artifact_sha }}
+          DMG_SHA: ${{ needs.validate.outputs.dmg_sha }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+        run: |
+          set -euo pipefail
+          python3 macos/prepare-release.py version macos/Info.plist "$VERSION"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          tag="macos-v$VERSION"
+          dir="$(mktemp -d)"
+          actual="$(bash macos/download-release-artifact.sh "$ARTIFACT_ID" "$ARTIFACT_SHA" "$dir/release")"
+          test "$actual" = "$DMG_SHA"
+          bash macos/publish-release.sh "$dir/release"
+          echo "### Published $tag from the verified main run" >> "$GITHUB_STEP_SUMMARY"
+          echo "DMG SHA-256: $DMG_SHA" >> "$GITHUB_STEP_SUMMARY"

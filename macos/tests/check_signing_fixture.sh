@@ -13,6 +13,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>io.github.ilyasyoy.voicedictation.mac</string>
 <key>CFBundleExecutable</key><string>VoiceDictation</string>
 <key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.0.1</string>
 <key>CFBundleVersion</key><string>1</string>
 </dict></plist>
 PLIST
@@ -45,4 +46,12 @@ echo "PASS synthetic macOS signing with the expected leaf and no app launch"
 
 # Packaging uses the verified ZIP after the signer has exited; no private input.
 unset MACOS_SIGNING_P12 MACOS_SIGNING_P12_PASSWORD MACOS_SIGNING_LEAF_SHA1
-/bin/bash "$controller/macos/package-dmg.sh" "$d/output.zip" "$d/Voice Dictation.dmg"
+/bin/bash "$controller/macos/package-dmg.sh" "$d/output.zip" "$d/Voice Dictation.dmg" "$app/Contents/Info.plist"
+/usr/bin/ditto "$app/Contents/Info.plist" "$d/wrong.plist"
+/usr/bin/plutil -replace CFBundleShortVersionString -string 0.0.2 "$d/wrong.plist"
+if /bin/bash "$controller/macos/package-dmg.sh" "$d/output.zip" "$d/wrong.dmg" "$d/wrong.plist"; then
+  echo "ERROR: accepted mismatched signed bundle version" >&2
+  exit 1
+fi
+test ! -e "$d/wrong.dmg"
+echo "PASS rejected mismatched main bundle version"

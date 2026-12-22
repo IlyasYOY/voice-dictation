@@ -1,6 +1,6 @@
 # macOS: CI with a stable local signing certificate
 
-The normal macOS checks produce an ad hoc development archive. The optional signing job produces a second archive whose application identity stays the same across builds. It does **not** notarize or publish a release. A locally signed download is not trusted by Gatekeeper as an Apple Developer ID download. Install signed updates to the same application path; switching from an ad hoc build to the stable signer can require granting permissions once again. Microphone permission was smoke-tested on a disposable app across two different builds on macOS; that test did not establish Accessibility permission retention.
+The normal macOS checks produce an ad hoc development archive. The optional signing job produces a second archive whose application identity stays the same across builds. It does **not** notarize or publish a release; the separate [owner-only macOS release controller](RELEASE.md) can publish a verified main DMG without accessing signing credentials. A locally signed download is not trusted by Gatekeeper as an Apple Developer ID download. Install signed updates to the same application path; switching from an ad hoc build to the stable signer can require granting permissions once again. Microphone permission was smoke-tested on a disposable app across two different builds on macOS; that test did not establish Accessibility permission retention.
 
 ## Configure only after reviewing the signing controller
 

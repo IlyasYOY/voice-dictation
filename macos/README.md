@@ -4,6 +4,8 @@
 
 ## Начало работы
 
+Для разработчика: [версионированные релизы macOS и подготовка Homebrew Cask](RELEASE.md). Обычная подписанная сборка из CI остаётся доступна до публикации первой версии Cask.
+
 ### Установка и обновление через образ диска
 
 В успешном [запуске macOS checks из main](https://github.com/IlyasYOY/voice-dictation/actions/workflows/macos.yml?query=branch%3Amain) откройте артефакт `Voice-Dictation-macOS-arm64-local-signed-dmg-…`. GitHub отдаёт его во внешнем ZIP. Распакуйте ZIP и откройте `Voice-Dictation-macOS-arm64.dmg`.
