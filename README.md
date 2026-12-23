@@ -19,7 +19,14 @@ Dictate into a supported text field or keep a voice note for later. Both native 
 
 **[Android](android/README.md)** · Download `voice-dictation.apk` from [Releases](https://github.com/IlyasYOY/voice-dictation/releases/latest). Check the SHA-256 and signing certificate against the release metadata. Install the APK, allow microphone access and tap the dictation control to start and stop. Back up anything you need before changing signing identities. Uninstalling deletes local data.
 
-**[macOS](macos/README.md)** · On Apple Silicon, build from source or download the development ZIP from a successful [macOS checks run on main](https://github.com/IlyasYOY/voice-dictation/actions/workflows/macos.yml?query=branch%3Amain). Extract the archive and open Voice Dictation.app. This build is ad hoc signed and has no Apple notarization. macOS may block a downloaded build. You can build locally instead. Set a shortcut in Settings and grant Accessibility only if you want automatic insertion.
+**[macOS](macos/README.md)** · On Apple Silicon, install with Homebrew or download the signed DMG from the [macOS release](https://github.com/IlyasYOY/voice-dictation/releases/tag/macos-v0.1.1). The macOS releases are locally signed, not Apple-notarized; macOS may reject them. If replacing a manual installation, [back it up and follow the migration guide](macos/RELEASE.md#safely-migrate-a-manually-installed-copy). Set a shortcut in Settings and grant Accessibility only if you want automatic insertion.
+
+```bash
+brew tap ilyasyoy/voice-dictation https://github.com/IlyasYOY/voice-dictation.git
+brew install --cask --require-sha ilyasyoy/voice-dictation/voice-dictation
+```
+
+Build from source if a downloaded build cannot be run. The development ZIP remains available from a successful [macOS checks run on main](https://github.com/IlyasYOY/voice-dictation/actions/workflows/macos.yml?query=branch%3Amain).
 
 For offline use, download the model in Settings and select **Offline** on Android or **Only on Mac** on macOS. A model download needs a connection. With cloud recognition enabled, audio and vocabulary can leave your device when you stop. Optional editing may incur additional API charges. See [Privacy](PRIVACY.md) before dictating sensitive material.
 

@@ -4,11 +4,20 @@
 
 ## Начало работы
 
-Для разработчика: [версионированные релизы macOS и подготовка Homebrew Cask](RELEASE.md). Обычная подписанная сборка из CI остаётся доступна до публикации первой версии Cask.
+### Установка через Homebrew
+
+```bash
+brew tap ilyasyoy/voice-dictation https://github.com/IlyasYOY/voice-dictation.git
+brew install --cask --require-sha ilyasyoy/voice-dictation/voice-dictation
+```
+
+Для обновлений выполните `brew update`, затем `brew upgrade --cask ilyasyoy/voice-dictation/voice-dictation`. Если приложение уже установлено вручную, сначала сделайте резервную копию и следуйте [инструкции миграции](RELEASE.md#safely-migrate-a-manually-installed-copy). Локальная подпись и отсутствие нотариализации Apple означают, что macOS может отклонить загруженное приложение. Не обходите проверку системы.
+
+Для разработчика: [версионированные релизы macOS и обновление Homebrew Cask](RELEASE.md).
 
 ### Установка и обновление через образ диска
 
-В успешном [запуске macOS checks из main](https://github.com/IlyasYOY/voice-dictation/actions/workflows/macos.yml?query=branch%3Amain) откройте артефакт `Voice-Dictation-macOS-arm64-local-signed-dmg-…`. GitHub отдаёт его во внешнем ZIP. Распакуйте ZIP и откройте `Voice-Dictation-macOS-arm64.dmg`.
+Скачайте `Voice-Dictation-macOS-arm64.dmg` и `SHA256SUMS` из [версионированного релиза macOS](https://github.com/IlyasYOY/voice-dictation/releases/tag/macos-v0.1.1). Проверьте `shasum -a 256 -c SHA256SUMS` в каталоге с обоими файлами, затем откройте образ. В успешном [запуске macOS checks из main](https://github.com/IlyasYOY/voice-dictation/actions/workflows/macos.yml?query=branch%3Amain) также доступен подписанный образ внутри внешнего ZIP.
 
 1. Закройте запущенное приложение (⌘Q).
 2. Перетащите **Voice Dictation.app** на ярлык **Applications** («Программы»). При обновлении выберите «Заменить».

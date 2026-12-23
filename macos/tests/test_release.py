@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 from pathlib import Path
 import plistlib
+import re
 import stat
 import tempfile
 import unittest
@@ -176,6 +177,16 @@ class ReleaseFilesTest(unittest.TestCase):
         info.write_bytes(plistlib.dumps(plist))
         with self.assertRaises(ValueError):
             release.read_version(info, "0.1.1")
+
+
+class PublishedCaskTest(unittest.TestCase):
+    def test_tracked_cask_matches_generator(self):
+        cask = (Path(__file__).parents[2] / "Casks" / "voice-dictation.rb").read_text()
+        version = re.search(r'^  version "(\d+\.\d+\.\d+)"$', cask, re.MULTILINE)
+        digest = re.search(r'^  sha256 "([0-9a-f]{64})"$', cask, re.MULTILINE)
+        self.assertIsNotNone(version)
+        self.assertIsNotNone(digest)
+        self.assertEqual(cask, release.render_cask(version.group(1), digest.group(1)))
 
 
 if __name__ == "__main__":

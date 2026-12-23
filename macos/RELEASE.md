@@ -14,7 +14,7 @@ This workflow consumes the existing signed DMG, not a second build or signing op
 
 ## Homebrew Cask (after the first versioned release)
 
-Homebrew can use this repository itself as a tap. The package description will be `Casks/voice-dictation.rb`. Do not commit a placeholder Cask, a guessed digest, or a link to a short-lived Actions artifact.
+Homebrew uses this repository itself as a tap. The package description is `Casks/voice-dictation.rb`. Do not commit a placeholder Cask, a guessed digest, or a link to a short-lived Actions artifact.
 
 Once a release exists, download exactly its two assets and generate the Cask from the verified DMG, for example:
 
@@ -33,17 +33,17 @@ ruby -c "$stage/voice-dictation.rb"
 
 Use a separate reviewed PR for the initial Cask and future version/hash changes. The release is already published by this point, so there is no broken installation URL on main. Use `brew livecheck` to check the macOS-only tag regex, not GitHub's Android latest release.
 
-After that PR is merged, the installation commands are:
+The installation commands for the published Cask are:
 
 ```bash
 brew tap ilyasyoy/voice-dictation https://github.com/IlyasYOY/voice-dictation.git
-brew install --cask ilyasyoy/voice-dictation/voice-dictation
+brew install --cask --require-sha ilyasyoy/voice-dictation/voice-dictation
 # For subsequent versions:
 brew update
-brew upgrade --cask voice-dictation
+brew upgrade --cask ilyasyoy/voice-dictation/voice-dictation
 ```
 
-The first install uses the fully qualified Cask to trust that item only. These commands are not available until the published version and Cask are both in place. Homebrew support for the host macOS version is separate from the application's minimum supported version.
+The first install uses the fully qualified Cask to trust that item only. The initial Cask pins the first versioned release, `macos-v0.1.1`. Homebrew support for the host macOS version is separate from the application's minimum supported version.
 
 ## Safely migrate a manually installed copy
 
