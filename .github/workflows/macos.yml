@@ -90,6 +90,7 @@ jobs:
       - name: Build, compare Kotlin and Swift geometry, test audio and verify ZIP
         run: bash macos/check.sh
       - name: Upload ad hoc signed development build
+        if: github.event_name != 'pull_request'
         id: upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

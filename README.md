@@ -54,6 +54,6 @@ From the repository root, run the command for your platform.
 | [Android](android/README.md#build-and-contribute) | `bash android/scripts/check.sh` | JDK 17 or 21, Python 3, SDK 36, Build Tools 35.0.0 |
 | [macOS](macos/README.md) | `bash macos/check.sh` | Swift 6.2+, macOS SDK, JDK 17 and Kotlin compiler |
 
-The workflows run independently on pull requests and pushes to main. Android CI uploads a debug APK. macOS CI verifies the unpacked app and uploads a development ZIP. No personal key, microphone or paid API request is needed. See [Contributing](CONTRIBUTING.md) for device tests and [APK releases](docs/signed-releases.md) for distribution.
+Pull requests build and test both clients without uploading installable builds. Android test and lint reports remain available. Pushes to main also upload the Android debug APK and the macOS development ZIP. No personal key, microphone or paid API request is needed. See [Contributing](CONTRIBUTING.md) for device tests and [APK releases](docs/signed-releases.md) for distribution.
 
 [Architecture](docs/architecture.md) · [Client differences and Mac verification](macos/PARITY.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
