@@ -473,6 +473,8 @@ private struct ShortcutCaptureBounds: NSViewRepresentable {
 }
 
 struct Preferences: View {
+    static let appVersion = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String
+
     private var swapTitle: String {
         if app.keys.count == 2 { return tr("Поменять сочетания местами","Swap shortcuts") }
         return app.keys[.hold] == nil
@@ -573,6 +575,9 @@ struct Preferences: View {
                 }
                 ProcessingPreferences(app:app)
                 Section(tr("Приложение","Application")) {
+                    if let version = Self.appVersion, !version.isEmpty {
+                        LabeledContent(tr("Версия","Version"),value:version)
+                    }
                     Picker(tr("Язык после перезапуска","Language after restart"),selection:Binding(get:{app.defaults.string(forKey:"language") ?? (Language.russian ? "ru":"en")},set:{
                         app.defaults.set($0,forKey:"language")
                         app.objectWillChange.send()

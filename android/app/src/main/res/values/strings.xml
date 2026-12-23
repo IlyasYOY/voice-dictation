@@ -206,6 +206,7 @@
     <string name="settings_key_missing">Not set</string>
     <string name="settings_cloud_notice">Audio and vocabulary hints can be sent to OpenAI for transcription. API charges may apply.</string>
     <string name="settings_support">Support</string>
+    <string name="settings_version">Version %1$s</string>
     <string name="floating_saved_audio">Saved recordings</string>
     <string name="offline_model_remove_note">You’ll need to download Parakeet Ultra again to recognise speech offline. Your recordings stay in history.</string>
     <string name="offline_model_remove_confirm">Remove</string>
