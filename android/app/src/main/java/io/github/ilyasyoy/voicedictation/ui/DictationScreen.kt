@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import io.github.ilyasyoy.voicedictation.BuildConfig
 import io.github.ilyasyoy.voicedictation.R
 
 internal val MainPaneWidth = 640.dp
@@ -248,6 +249,8 @@ fun DictationScreen(
                             }
                         }
                     }
+                    Text(stringResource(R.string.settings_version, BuildConfig.VERSION_NAME),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     return@Column
                 }
                 if (capacityFull && !state.audioBusy) HistoryCapacityNotice(historyCapacity,

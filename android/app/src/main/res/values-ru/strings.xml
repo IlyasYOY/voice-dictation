@@ -208,6 +208,7 @@
     <string name="settings_key_missing">Не задан</string>
     <string name="settings_cloud_notice">Для распознавания аудио и подсказки из словаря могут отправляться в OpenAI. Возможны расходы API.</string>
     <string name="settings_support">Поддержка</string>
+    <string name="settings_version">Версия %1$s</string>
     <string name="floating_saved_audio">Сохранённые записи</string>
     <string name="offline_model_remove_note">Для офлайн-распознавания нужно будет заново скачать Parakeet Ultra. Записи останутся в истории.</string>
     <string name="offline_model_remove_confirm">Удалить</string>

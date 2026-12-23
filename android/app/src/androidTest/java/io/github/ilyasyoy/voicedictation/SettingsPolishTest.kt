@@ -26,9 +26,22 @@ import org.junit.Rule
 import org.junit.Test
 
 class SettingsPolishTest {
+    @get:Rule val existingFeatureSetup: org.junit.rules.TestRule = ExistingFeatureSetupRule()
     @get:Rule val compose = createEmptyComposeRule()
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
+
+    @Test fun settingsShowInstalledVersion() {
+        @Suppress("DEPRECATION")
+        val version = checkNotNull(context.packageManager.getPackageInfo(context.packageName, 0).versionName)
+        val label = context.getString(R.string.settings_version, version)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithText(label).assertDoesNotExist()
+            compose.onNodeWithTag("open_settings").performClick()
+            compose.onNodeWithText(label).performScrollTo().assertIsDisplayed().assertHasNoClickAction()
+            capture("settings-version")
+        }
+    }
 
     @Test fun installedModelHasDirectTrashActionWithConfirmation() {
         var removes = 0
@@ -52,6 +65,10 @@ class SettingsPolishTest {
             compose.onNodeWithTag("expand_history_limit").performScrollTo().performClick()
             compose.onNodeWithTag("remove_offline_model").performScrollTo().assertIsDisplayed()
             capture("settings-offline")
+            compose.onNodeWithText(context.getString(R.string.settings_version, BuildConfig.VERSION_NAME))
+                .performScrollTo().assertIsDisplayed()
+            capture("settings-version-offline")
+            compose.onNodeWithTag("remove_offline_model").performScrollTo()
             compose.onNodeWithTag("remove_offline_model").performClick()
             assertEquals(0, removes)
             compose.onNodeWithText(context.getString(android.R.string.cancel)).performClick()

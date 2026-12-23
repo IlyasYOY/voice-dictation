@@ -691,6 +691,9 @@ actor LocalSpeech {
 if CommandLine.arguments.dropFirst().first == "--check-access" {
     print("AX=\(AXIsProcessTrusted()) post=\(CGPreflightPostEventAccess()) capture=\(CGPreflightScreenCaptureAccess())")
 } else if CommandLine.arguments.contains("--self-test") {
+    if Bundle.main.bundleURL.pathExtension == "app" {
+        precondition(Preferences.appVersion?.isEmpty == false, "Missing version in Settings")
+    }
     try MainActor.assumeIsolated { try checkHistoryLayout() }
     do {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
