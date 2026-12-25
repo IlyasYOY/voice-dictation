@@ -8,13 +8,10 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Reconcile backlog, owner PR/restore, or one-time owner initialization
+        description: Reconcile backlog, owner restore of the last published main, or one-time initialization
         type: choice
-        options: [reconcile, pr, restore-main, initialize]
+        options: [reconcile, restore-main, initialize]
         default: reconcile
-      pr:
-        description: Open PR number (operation=pr)
-        type: string
       start_after:
         description: Full first-parent main SHA, excluded from releases (initialize only)
         type: string
@@ -29,7 +26,7 @@ on:
 
 permissions: {}
 
-# Shared across stable, PR and restore builds, from allocation through publication.
+# Shared across stable and restore builds, from allocation through publication.
 # Pending runs may coalesce. The persistent ledger + full first-parent history
 # recover coalesced/rejected/multi-commit events; no event payload counting.
 concurrency:
@@ -53,13 +50,12 @@ jobs:
       github.repository_id == '1438924211' && github.repository_owner_id == '18665585' &&
       github.ref == 'refs/heads/main' &&
       ((inputs.operation == 'initialize' && github.actor_id == github.repository_owner_id && github.triggering_actor == github.repository_owner) ||
-      ((inputs.operation == 'pr' || inputs.operation == 'restore-main') && vars.APK_PR_BUILDS_ENABLED == 'true' && github.actor_id == github.repository_owner_id && github.triggering_actor == github.repository_owner) ||
+      (inputs.operation == 'restore-main' && vars.APK_PR_BUILDS_ENABLED == 'true' && github.actor_id == github.repository_owner_id && github.triggering_actor == github.repository_owner) ||
       ((!inputs.operation || inputs.operation == 'reconcile') && vars.APK_RELEASES_ENABLED == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
-      pull-requests: read
     outputs:
       has_work: ${{ steps.plan.outputs.has_work }}
       item: ${{ steps.plan.outputs.item }}
@@ -76,7 +72,6 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          VD_PR: ${{ inputs.pr }}
           VD_ANCHOR: ${{ inputs.start_after }}
           VD_BASE: ${{ inputs.base_version }}
           VD_FLOOR: ${{ inputs.version_code_floor }}
@@ -116,7 +111,7 @@ jobs:
           export GRADLE_USER_HOME="$RUNNER_TEMP/isolated-gradle"
           echo '81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar' | sha256sum --check --strict
           bash scripts/check.sh -Pkotlin.compiler.execution.strategy=in-process
-          # Older compatible PRs need the same distribution notices. This is an
+          # Older compatible main sources need the same distribution notices. This is an
           # explicit trusted license overlay, not an assertion of reproducibility.
           mkdir -p app/src/main/assets/licenses
           cp "$controller"/android/app/src/main/assets/licenses/* app/src/main/assets/licenses/
@@ -233,7 +228,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Verify signed bytes without keys, publish stable or prepare test download
+      - name: Verify signed bytes without keys, publish stable or prepare main recovery download
         run: |
           python3 release/controller.py guard
           python3 release/fetch_artifact.py trusted "$VD_ARTIFACT_ID" incoming

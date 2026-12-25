@@ -57,10 +57,14 @@ def guard(api, item=None):
         _, state = api.load()
         require(state is not None and item in state['allocations'] and item['code'] == state['next_code'] - 1,
                 'Allocation is no longer current')
+        require(item['pr'] is None, 'PR allocations are no longer eligible for distribution')
+        history = git('rev-list', '--first-parent', '--reverse', current).splitlines()
+        waiting = backlog(state, release_history(state, history))
         if mode == 'reconcile':
-            history = git('rev-list', '--first-parent', '--reverse', current).splitlines()
-            waiting = backlog(state, release_history(state, history))
             require(waiting and waiting[0] == item['source'], 'Planned source is no longer the next mainline commit')
+        elif mode == 'restore-main':
+            require(not waiting and item['source'] == state['cursor'] and item['source'] in state['published'],
+                    'Restore requires the last published main source and no pending stable backlog')
     return current
 
 
@@ -109,20 +113,12 @@ def main():
             backlog(recovered, history)  # Refuse a recovered cursor removed by rewritten main.
             api.save(head, recovered)
             head, state = api.load()
-        source, pr = None, None
-        if mode == 'pr':
-            pr = int(os.environ['VD_PR'])
-            require(pr > 0, 'Positive PR number required')
-            info = api.call(f'/pulls/{pr}')
-            require(info['state'] == 'open' and info['base']['ref'] == 'main'
-                    and info['base']['repo']['full_name'] == os.environ['GITHUB_REPOSITORY'], 'PR must be open and target canonical main')
-            source = sha(info['head']['sha'])
-        state, item = reserve(state, release_history(state, history), mode, os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT'], os.environ['VD_CONTROLLER'], pr, source)
+        state, item = reserve(state, release_history(state, history), mode, os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT'], os.environ['VD_CONTROLLER'])
         if item:
             api.save(head, state)
             with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
                 summary.write(f'Planned `{item["mode"]}`: source `{item["source"]}`, '
-                              f'version `{item["name"]}` / code `{item["code"]}`, PR `{item["pr"]}`.\n\n'
+                              f'version `{item["name"]}` / code `{item["code"]}`.\n\n'
                               f'Controller `{item["controller"]}`; certificate SHA-256 `{item["certificate"]}`.\n')
             emit('item', item)
             emit('environment', 'apk-stable-signing' if mode == 'reconcile' else 'apk-pr-signing')
