@@ -5,53 +5,15 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-    inputs:
-      preview_pr:
-        description: Optional same-repository PR number for an approved signed preview.
-        type: string
-      preview_sha:
-        description: Exact 40-character PR head SHA, required with preview_pr.
-        type: string
 
 permissions: {}
 
 concurrency:
-  group: macos-${{ github.workflow }}-${{ github.ref }}-${{ inputs.preview_pr || 'checks' }}
+  group: macos-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  plan-preview:
-    if: github.event_name == 'workflow_dispatch' && (inputs.preview_pr != '' || inputs.preview_sha != '')
-    runs-on: ubuntu-latest
-    permissions:
-      pull-requests: read
-    outputs:
-      sha: ${{ steps.plan.outputs.sha }}
-    steps:
-      - name: Verify the preview is an exact open, same-repository PR
-        id: plan
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ inputs.preview_pr }}
-          SHA: ${{ inputs.preview_sha }}
-        run: |
-          set -euo pipefail
-          test "$GITHUB_REF" = refs/heads/main
-          test "$GITHUB_REPOSITORY" = IlyasYOY/voice-dictation
-          [[ "$PR" =~ ^[1-9][0-9]{0,8}$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" |
-            jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$SHA" '
-              .state == "open" and .base.ref == "main" and .head.sha == $sha and
-              .head.repo.full_name == $repo and .base.repo.full_name == $repo' >/dev/null
-          printf 'sha=%s\n' "$SHA" >> "$GITHUB_OUTPUT"
-
   check:
-    # A manual run without inputs still runs the ordinary checks. Preview
-    # inputs that fail validation never fall back to signing main.
-    if: >-
-      always() && !cancelled() &&
-      (needs.plan-preview.result == 'success' || needs.plan-preview.result == 'skipped')
-    needs: plan-preview
     name: macOS build and tests
     runs-on: macos-26
     timeout-minutes: 30
@@ -63,12 +25,12 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ needs.plan-preview.outputs.sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Record the checked-out commit
         id: source
         env:
-          EXPECTED: ${{ needs.plan-preview.outputs.sha || github.sha }}
+          EXPECTED: ${{ github.sha }}
         run: |
           set -euo pipefail
           sha="$(git rev-parse HEAD)"
@@ -90,7 +52,7 @@ jobs:
       - name: Build, compare Kotlin and Swift geometry, test audio and verify ZIP
         run: bash macos/check.sh
       - name: Upload ad hoc signed development build
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         id: upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -102,13 +64,12 @@ jobs:
 
   sign:
     name: Sign macOS archive
-    needs: [plan-preview, check]
+    needs: check
     if: >-
       always() && !cancelled() && needs.check.result == 'success' &&
       vars.MACOS_SIGNING_ENABLED == 'true' &&
       github.repository == 'IlyasYOY/voice-dictation' && github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'push' && needs.plan-preview.result == 'skipped') ||
-       (github.event_name == 'workflow_dispatch' && needs.plan-preview.result == 'success'))
+      github.event_name == 'push'
     runs-on: macos-26
     timeout-minutes: 10
     permissions:
@@ -117,7 +78,7 @@ jobs:
     outputs:
       artifact-id: ${{ steps.signed-upload.outputs.artifact-id }}
     environment:
-      name: ${{ github.event_name == 'push' && 'macos-main-signing' || 'macos-preview-signing' }}
+      name: macos-main-signing
     steps:
       # Check out only the trusted main controller. Do not source scripts,
       # project files, or executables from the build job's app.
@@ -129,7 +90,7 @@ jobs:
         env:
           ARTIFACT_ID: ${{ needs.check.outputs.artifact-id }}
           ACTUAL_SHA: ${{ needs.check.outputs.sha }}
-          EXPECTED_SHA: ${{ needs.plan-preview.outputs.sha || github.sha }}
+          EXPECTED_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           [[ "$ARTIFACT_ID" =~ ^[0-9]+$ && "$ACTUAL_SHA" =~ ^[0-9a-f]{40}$ ]]
@@ -150,10 +111,8 @@ jobs:
           assert obj["name"] == "Voice-Dictation-macOS-arm64" and obj["expired"] is False
           assert str(run["id"]) == os.environ["GITHUB_RUN_ID"]
           assert str(run["repository_id"]) == os.environ["GITHUB_REPOSITORY_ID"]
-          assert run["head_sha"] == os.environ["APPROVED_SHA"] or (
-              os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch" and
-              run["head_sha"] == os.environ["GITHUB_SHA"]
-          )
+          assert run["head_sha"] == os.environ["APPROVED_SHA"] == os.environ["GITHUB_SHA"]
+          assert run["head_branch"] == "main"
           value = obj.get("digest", "")
           assert re.fullmatch(r"sha256:[0-9a-f]{64}", value)
           print(value.removeprefix("sha256:"))
@@ -189,9 +148,9 @@ jobs:
   disk-image:
     name: Package and verify macOS disk image
     needs: [check, sign]
-    # A normal main push skips the transitive plan-preview job.
     if: >-
       always() && !cancelled() &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       needs.check.result == 'success' && needs.sign.result == 'success'
     runs-on: macos-26
     timeout-minutes: 10
@@ -220,11 +179,7 @@ jobs:
           archive=Voice-Dictation-macOS-arm64-local-signed.zip
           (cd signing-output && /usr/bin/shasum -a 256 "$archive" | /usr/bin/cmp -s - SHA256SUMS)
           mkdir disk-image
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            bash macos/package-dmg.sh "signing-output/$archive" disk-image/Voice-Dictation-macOS-arm64.dmg macos/Info.plist
-          else
-            bash macos/package-dmg.sh "signing-output/$archive" disk-image/Voice-Dictation-macOS-arm64.dmg
-          fi
+          bash macos/package-dmg.sh "signing-output/$archive" disk-image/Voice-Dictation-macOS-arm64.dmg macos/Info.plist
           (cd disk-image && /usr/bin/shasum -a 256 Voice-Dictation-macOS-arm64.dmg > SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

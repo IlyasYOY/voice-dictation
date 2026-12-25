@@ -49,18 +49,19 @@ def authorize(env, mode):
     require(env.get('GITHUB_REF') == 'refs/heads/main', 'Only the main workflow is trusted')
     event = env.get('GITHUB_EVENT_NAME')
     require(event in ('push', 'schedule', 'workflow_dispatch'), 'Unsupported event')
-    require(mode in ('reconcile', 'pr', 'restore-main', 'initialize'), 'Unsupported operation')
+    require(mode in ('reconcile', 'restore-main', 'initialize'), 'Unsupported operation')
     if mode != 'reconcile':
         require(event == 'workflow_dispatch' and env.get('VD_ACTOR_ID') == OWNER_ID
                 and env.get('GITHUB_TRIGGERING_ACTOR') == 'IlyasYOY', 'This manual operation is owner-only, including reruns')
     elif event == 'workflow_dispatch':
-        # The reconciler may wake itself using GITHUB_TOKEN. It cannot request PRs,
+        # The reconciler may wake itself using GITHUB_TOKEN. It cannot request a restore,
         # change the baseline or initialize state through this route.
         require(env.get('VD_ACTOR_ID') == OWNER_ID or env.get('GITHUB_ACTOR') == 'github-actions[bot]', 'Reconcile dispatch is owner/bot-only')
     if mode == 'initialize':
         require(env.get('VD_RELEASES_ENABLED') != 'true' and env.get('VD_PR_ENABLED') != 'true', 'Disable both release gates before initialization')
     else:
-        gate = 'VD_PR_ENABLED' if mode in ('pr', 'restore-main') else 'VD_RELEASES_ENABLED'
+        # Keep the existing gate for legacy main recovery; it never enables PRs.
+        gate = 'VD_PR_ENABLED' if mode == 'restore-main' else 'VD_RELEASES_ENABLED'
         require(env.get(gate) == 'true', 'This release operation is disabled')
 
 
@@ -78,7 +79,8 @@ def backlog(state, first_parent):
     return first_parent[first_parent.index(state['cursor']) + 1:]
 
 
-def reserve(state, first_parent, mode, run, attempt, controller, pr=None, source=None):
+def reserve(state, first_parent, mode, run, attempt, controller):
+    require(mode in ('reconcile', 'restore-main'), 'Unsupported allocation operation')
     state = copy.deepcopy(state)
     waiting = backlog(state, first_parent)
     if mode == 'reconcile' and not waiting:
@@ -89,13 +91,11 @@ def reserve(state, first_parent, mode, run, attempt, controller, pr=None, source
     state['next_code'] += 1  # Failed/abandoned allocations are never recycled.
     if mode == 'reconcile':
         source, name = waiting[0], patch(state['version'])
-    elif mode == 'restore-main':
+    else:
         require(not waiting and state['cursor'] in state['published'], 'Finish the stable backlog before restoring main')
         source, name = state['cursor'], state['version'] + f'+main.{code}'
-    else:
-        require(mode == 'pr' and type(pr) is int and pr > 0, 'Invalid PR request')
-        name = state['version'] + f'-pr.{pr}.{code}'
-    item = dict(mode=mode, source=sha(source), code=code, name=name, pr=pr,
+    # Preserve the ledger schema and historical allocations. New items never reference a PR.
+    item = dict(mode=mode, source=sha(source), code=code, name=name, pr=None,
                 run=str(run), attempt=str(attempt), controller=sha(controller), certificate=state['certificate'])
     state['allocations'].append(item)
     return state, item

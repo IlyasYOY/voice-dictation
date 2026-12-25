@@ -55,16 +55,27 @@ class LedgerTest(unittest.TestCase):
         state, next_item = model.reserve(state, [A, B, C], 'reconcile', '3', '1', D)
         self.assertEqual(C, next_item['source'])
 
-    def test_pr_stable_restore_all_use_one_increasing_counter(self):
+    def test_historical_pr_allocation_stable_restore_keep_one_counter(self):
         state, stable = model.reserve(initial(), [A, B], 'reconcile', '1', '1', D)
         state = model.complete(state, stable, {})
-        state, pr = model.reserve(state, [A, B], 'pr', '2', '1', D, 17, C)
+        # Existing schema-1 ledgers may contain PR allocations. Never delete or reuse them.
+        pr = dict(mode='pr', source=C, code=44, name='0.19.3-pr.17.44', pr=17,
+                  run='2', attempt='1', controller=D, certificate=CERT)
+        state['allocations'].append(pr)
+        state['next_code'] = 45
+        previous = copy.deepcopy(state)
+        with self.assertRaises(ValueError):
+            model.reserve(state, [A, B], 'pr', '3', '1', D)
+        self.assertEqual(previous, state)
         state, restore = model.reserve(state, [A, B], 'restore-main', '3', '1', D)
         state, newer = model.reserve(state, [A, B, C], 'reconcile', '4', '1', D)
         self.assertEqual([43, 44, 45, 46], [x['code'] for x in (stable, pr, restore, newer)])
         self.assertEqual(B, restore['source'])
         self.assertEqual('0.19.3+main.45', restore['name'])
         self.assertEqual('0.19.4', newer['name'])
+        self.assertIn(pr, state['allocations'])
+        self.assertIsNone(restore['pr'])
+        self.assertIsNone(newer['pr'])
 
     def test_force_push_unknown_anchor_restore_backlog_and_overflow_stop(self):
         state = initial()
@@ -212,17 +223,19 @@ class AuthorizationTest(unittest.TestCase):
 
     def test_owner_only_and_no_untrusted_ref_or_event(self):
         env = self.env()
-        for operation in ('pr', 'restore-main', 'reconcile'):
+        for operation in ('restore-main', 'reconcile'):
             model.authorize(env, operation)
+        with self.assertRaises(ValueError):
+            model.authorize(env, 'pr')
         for field, value in [('GITHUB_REF', 'refs/pull/17/merge'), ('GITHUB_REPOSITORY', 'attacker/fork'),
                              ('VD_REPOSITORY_ID', '123'), ('VD_OWNER_ID', '123'),
                              ('VD_ACTOR_ID', '123'), ('GITHUB_TRIGGERING_ACTOR', 'other'),
                              ('GITHUB_EVENT_NAME', 'pull_request_target')]:
             changed = dict(env, **{field: value})
             with self.subTest(field=field):
-                with self.assertRaises(ValueError): model.authorize(changed, 'pr')
+                with self.assertRaises(ValueError): model.authorize(changed, 'restore-main')
 
-    def test_flags_default_off_bot_cannot_request_pr_or_initialize(self):
+    def test_flags_default_off_bot_cannot_request_restore_or_initialize(self):
         env = self.env()
         env.pop('VD_RELEASES_ENABLED'); env.pop('VD_PR_ENABLED')
         for operation in ('pr', 'restore-main', 'reconcile'):
@@ -230,7 +243,7 @@ class AuthorizationTest(unittest.TestCase):
         model.authorize(env, 'initialize')
         env.update(GITHUB_ACTOR='github-actions[bot]', VD_ACTOR_ID='41898282', GITHUB_TRIGGERING_ACTOR='github-actions[bot]', VD_RELEASES_ENABLED='true')
         model.authorize(env, 'reconcile')
-        for operation in ('pr', 'initialize'):
+        for operation in ('pr', 'restore-main', 'initialize'):
             with self.assertRaises(ValueError): model.authorize(env, operation)
 
     def test_guard_rejects_source_removed_from_main_after_planning(self):
@@ -246,6 +259,26 @@ class AuthorizationTest(unittest.TestCase):
             with patch.object(controller, 'git', return_value='\n'.join([A, C])):
                 with self.assertRaises(ValueError): controller.guard(FakeAPI(), item)
 
+    def test_restore_guard_rechecks_published_main_and_refuses_legacy_pr(self):
+        state, stable = model.reserve(initial(), [A, B], 'reconcile', '1', '1', D)
+        state = model.complete(state, stable, {})
+        state, restore = model.reserve(state, [A, B], 'restore-main', '2', '1', D)
+        class FakeAPI:
+            def call(self, path): return dict(object=dict(sha=C))
+            def load(self): return D, state
+        env = dict(self.env(), VD_CONTROLLER=D, VD_CERTIFICATE=CERT,
+                   GITHUB_RUN_ID='2', GITHUB_RUN_ATTEMPT='1')
+        with patch.dict(os.environ, env), patch.object(controller, 'fingerprint', return_value='same'), patch.object(controller, 'git', return_value='\n'.join([A, B])):
+            controller.guard(FakeAPI(), restore)
+            with self.assertRaises(ValueError):
+                controller.guard(FakeAPI(), dict(restore, mode='pr', pr=17))
+            with patch.object(controller, 'git', return_value='\n'.join([A, C])):
+                with self.assertRaises(ValueError):
+                    controller.guard(FakeAPI(), restore)
+            with patch.object(controller, 'git', return_value='\n'.join([A, B, C])):
+                with self.assertRaises(ValueError):
+                    controller.guard(FakeAPI(), restore)
+
     def test_guard_rejects_changed_controller_and_superseded_allocation(self):
         state, item = model.reserve(initial(), [A, B], 'reconcile', '123', '1', D)
         class FakeAPI:
@@ -259,6 +292,33 @@ class AuthorizationTest(unittest.TestCase):
             state['next_code'] += 1
             with patch.object(controller, 'fingerprint', return_value='same'):
                 with self.assertRaises(ValueError): controller.guard(FakeAPI(), item)
+
+
+class DistributionWorkflowTest(unittest.TestCase):
+    def test_ordinary_checks_have_main_only_installable_uploads(self):
+        gate = "if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')"
+        for client, step in [('android', 'Upload debug APK'), ('macos', 'Upload ad hoc signed development build')]:
+            workflow = (ROOT / f'.github/workflows/{client}.yml').read_text()
+            self.assertIn('  pull_request:', workflow)
+            self.assertIn('  workflow_dispatch:', workflow)
+            self.assertIn(f'- name: {step}\n        {gate}', workflow)
+        android = (ROOT / '.github/workflows/android.yml').read_text()
+        self.assertIn('- name: Upload reports\n        if: always()', android)
+
+    def test_preview_inputs_and_signing_paths_are_removed(self):
+        mac = (ROOT / '.github/workflows/macos.yml').read_text()
+        for obsolete in ('preview_pr', 'preview_sha', 'plan-preview', 'macos-preview-signing'):
+            self.assertNotIn(obsolete, mac)
+        self.assertIn("github.repository == 'IlyasYOY/voice-dictation' && github.ref == 'refs/heads/main' &&\n      github.event_name == 'push'", mac)
+        self.assertIn("github.event_name == 'push' && github.ref == 'refs/heads/main' &&\n      needs.check.result == 'success' && needs.sign.result == 'success'", mac)
+        self.assertIn('name: macos-main-signing', mac)
+        self.assertIn('disk-image/Voice-Dictation-macOS-arm64.dmg macos/Info.plist', mac)
+        apk = (ROOT / '.github/workflows/apk-release.yml').read_text()
+        self.assertIn('options: [reconcile, restore-main, initialize]', apk)
+        self.assertIn("github.ref == 'refs/heads/main' &&", apk)
+        self.assertNotIn("inputs.operation == 'pr'", apk)
+        self.assertNotIn('inputs.pr', apk)
+        self.assertNotIn('VD_PR:', apk)
 
 
 class ArchiveTest(unittest.TestCase):

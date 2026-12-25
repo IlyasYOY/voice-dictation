@@ -67,8 +67,8 @@ def main():
     apk.write_bytes((incoming/'app.apk').read_bytes())
     (outgoing/'verification.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     (outgoing/'SHA256SUMS').write_text(''.join(f'{digest(outgoing/name)}  {name}\n' for name in ('voice-dictation.apk', 'verification.json')), encoding='utf-8')
-    if item['mode'] != 'reconcile':
-        print('Verified owner-requested APK; download the final artifact from this workflow run.')
+    if item['mode'] == 'restore-main':
+        print('Verified owner-requested main recovery APK; download the final artifact from this workflow run.')
         return
     tag = 'v' + item['name']
     ref = api.call('/git/ref/tags/' + tag, missing=True)
