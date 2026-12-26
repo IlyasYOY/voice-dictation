@@ -493,8 +493,20 @@ final class UICheck {
         try await Task.sleep(for:.milliseconds(400))
         try captureView(button,"quick-icon")
         try capture(panel,"quick-light")
+        let initial = panel.frame
+        defaults.set(false,forKey:"hasKey")
+        app.objectWillChange.send()
+        try await Task.sleep(for:.milliseconds(250))
+        try capture(panel,"quick-setup")
+        try require(panel.frame.height >= initial.height && panel.frame.maxY == initial.maxY,"Setup link stays anchored")
+        defaults.set(true,forKey:"hasKey")
         app.editBinding(\.model).wrappedValue = "gpt-4.1-mini"
         try require(app.savedEdit.model == "gpt-4.1-mini","Model selection")
+        let choices = app.choices
+        app.choices = ["gpt-6-luna"]
+        try await Task.sleep(for:.milliseconds(250))
+        try capture(panel,"quick-unavailable")
+        app.choices = choices
         app.editBinding(\.model).wrappedValue = "gpt-6-luna"
         try capture(app.home,"quick-settings")
         panel.appearance = NSAppearance(named:.darkAqua)
@@ -536,7 +548,7 @@ final class UICheck {
         for screen in NSScreen.screens {
             let visible = screen.visibleFrame
             let anchor = NSRect(x:visible.maxX-24,y:visible.maxY,width:24,height:22)
-            let rect = QuickPanel.frame(anchor:anchor,visible:visible)
+            let rect = QuickPanel.frame(anchor:anchor,visible:visible,height:panel.frame.height)
             panel.setFrame(rect,display:true)
             try require(visible.contains(panel.frame),"Fit menu on display")
         }
