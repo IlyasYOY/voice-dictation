@@ -178,7 +178,9 @@ final class UICheck {
                 try require(app.offline && app.hasKey && app.dot.pinned && app.editOptions.enabled &&
                     app.editOptions.decide && app.editOptions.fast && app.editOptions.prompt == EditSettings().prompt,"Quick preferences restore")
                 app.quick.item?.button?.performClick(nil)
-                try require(app.quick.panel?.isVisible == true,"Reopen after restart")
+                try require(app.quick.panel?.isVisible == true && app.quick.section == .statistics,"Reopen statistics after restart")
+                try await Task.sleep(for:.milliseconds(300))
+                if let panel = app.quick.panel { try capture(panel,"quick-restart") }
                 app.quick.setEnabled(false)
                 try require(!app.quick.enabled && app.quick.panel == nil && app.quick.item == nil,"Immediate removal")
                 print("PASS quick restart")
@@ -462,6 +464,9 @@ final class UICheck {
         sample = "word"
         let quick = app.quick
         try require(!quick.enabled && quick.item == nil && NSApp.activationPolicy() == .regular,"Menu default and Dock")
+        defaults.set("unknown",forKey:"quickSection")
+        try require(quick.section == .history,"Unknown section falls back to history")
+        defaults.removeObject(forKey:"quickSection")
         var requests = 0
         transport = { _ in requests += 1; throw CloudError.disabled }
         defaults.set(true,forKey:"hasKey")
@@ -482,8 +487,48 @@ final class UICheck {
         panel.appearance = NSAppearance(named:.aqua)
         try await Task.sleep(for:.milliseconds(400))
         try captureView(button,"quick-icon")
+        try require(quick.section == .history,"Default to recent history")
+        try capture(panel,"quick-empty")
+        let top = panel.frame.maxY
+        guard let history = app.history else { throw Failure("Quick history") }
+        let manual = "Проверить звук перед эфиром.\n" + String(repeating:"Вторая строка. ",count:20)
+        let now = Date()
+        let rows = [
+            Entry(id:UUID(),date:now,text:"Встречу перенесли на пятницу."),
+            Entry(id:UUID(),date:now.addingTimeInterval(-120),text:"Оригинал",processed:"Правка",manual:manual),
+            Entry(id:UUID(),date:now.addingTimeInterval(-240),text:nil,status:"interrupted"),
+            Entry(id:UUID(),date:now.addingTimeInterval(-360),text:"Четвёртая запись")
+        ]
+        for row in rows { try history.save(row) }
+        app.objectWillChange.send()
+        try await Task.sleep(for:.milliseconds(300))
+        try capture(panel,"quick-history")
+        try require(panel.frame.maxY == top && pasteboard.string(forType:.string) == nil,"History anchor and untouched clipboard")
+        try Data(rows.map { $0.id.uuidString }.joined(separator:"\n").utf8).write(to:output.appendingPathComponent("entries"),options:.atomic)
+        for _ in 0..<120 where quick.section != .statistics { try await Task.sleep(for:.milliseconds(50)) }
+        try require(quick.section == .statistics && pasteboard.string(forType:.string) == manual,"Copy whole manual result")
+        try await Task.sleep(for:.milliseconds(250))
+        try capture(panel,"quick-statistics")
+        try require(panel.frame.maxY == top && app.detail == .preferences,"Sections preserve anchor and main pane")
+        try signal("summary")
+        for _ in 0..<120 where quick.section != .settings { try await Task.sleep(for:.milliseconds(50)) }
+        try require(quick.section == .settings && panel.isVisible,"Switch in place to settings")
+        for row in rows { try history.delete(row.id) }
+        app.objectWillChange.send()
+        try await Task.sleep(for:.milliseconds(300))
+        try require(panel.frame.maxY == top,"Settings anchor")
+        print("PASS quick sections, copy, anchor and main pane")
         try capture(panel,"quick-light")
         let initial = panel.frame
+        panel.setContentSize(NSSize(width:initial.width,height:300))
+        try capture(panel,"quick-compact")
+        try signal("compact")
+        for _ in 0..<100 {
+            if FileManager.default.fileExists(atPath:output.appendingPathComponent("scrolled").path) { break }
+            try await Task.sleep(for:.milliseconds(50))
+        }
+        try capture(panel,"quick-scrolled")
+        panel.setFrame(initial,display:true)
         defaults.set(false,forKey:"hasKey")
         app.objectWillChange.send()
         try await Task.sleep(for:.milliseconds(250))
@@ -544,6 +589,7 @@ final class UICheck {
         }
         print("PASS geometry displays=\(NSScreen.screens.count)")
         button.performClick(nil)
+        try require(quick.section == .history && panel.isVisible,"History restored after recording")
         Language.russian = false
         app.objectWillChange.send()
         try await Task.sleep(for:.milliseconds(280))
@@ -555,6 +601,8 @@ final class UICheck {
         }
         try require(!panel.isVisible,"Outside click dismiss")
         button.performClick(nil)
+        try require(quick.section == .history,"Outside click preserves selection")
+        quick.section = .statistics
         app.openPreferences()
         try require(!panel.isVisible,"Settings dismiss")
         try signal("done")

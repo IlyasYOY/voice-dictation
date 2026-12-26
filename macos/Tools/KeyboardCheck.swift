@@ -86,6 +86,18 @@ if ["--quick","--quick-mouse"].contains(CommandLine.arguments.last ?? "") {
         print("PASS press",id)
         RunLoop.current.run(until: Date().addingTimeInterval(0.7))
     }
+    func scroll(_ delta:Int32, at point:CGPoint) {
+        guard front(),let event = CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,
+                                         wheel1:delta,wheel2:0,wheel3:0) else { fail("Scroll event") }
+        event.location = point
+        var hit: AXUIElement?
+        var target: pid_t = 0
+        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(),Float(point.x),Float(point.y),&hit) == .success,
+              let hit, AXUIElementGetPid(hit,&target) == .success, target == pid
+        else { fail("Scroll target outside fixture") }
+        event.post(tap:.cghidEventTap)
+        RunLoop.current.run(until:Date().addingTimeInterval(0.25))
+    }
     let testMouse = CommandLine.arguments.last == "--quick-mouse"
     if testMouse { command(kVK_ANSI_Comma) }
     click("show-quick-panel")
@@ -118,18 +130,18 @@ if ["--quick","--quick-mouse"].contains(CommandLine.arguments.last ?? "") {
             let opened = control("quick-record") != nil
             print("Mouse click",i,"open",opened)
             guard opened == (i % 2 == 1) else { fail("Repeated click reopened panel") }
-            if opened, let panel = windows().first(where:{frame($0)?.width == 328}) {
-                let settings = elements(panel).filter { el in
-                    attr(el,kAXRoleAttribute) as? String == kAXButtonRole &&
-                    [kAXTitleAttribute,kAXDescriptionAttribute].contains { (attr(el,$0) as? String)?.contains("Настройки") == true }
-                }
-                print("Settings buttons",settings.count)
-                if settings.count != 1 {fail("Settings must have one entry")}
+            if i == 1 {
+                guard control("quick-empty") != nil,control("quick-offline") == nil else {fail("Expected empty history")}
+                click("quick-section-settings")
+            } else if i == 3 {
+                guard control("quick-offline") != nil else {fail("Settings not restored")}
+                click("quick-section-statistics")
             }
         }
         func openFromHeader() {
             press(statusItem())
             waitFor("Header") { control("quick-open") != nil }
+            guard control("quick-summary") != nil else {fail("Statistics not restored")}
             guard let logo = control("quick-open").flatMap(frame),
                   let record = control("quick-record").flatMap(frame),logo.maxY <= record.minY else {
                 fail("Open button must be in the header")
@@ -153,7 +165,7 @@ if ["--quick","--quick-mouse"].contains(CommandLine.arguments.last ?? "") {
         print("PASS header opens visible, minimized and closed main window")
         command(kVK_ANSI_Q)
         waitFor("Termination") {app.isTerminated}
-        print("PASS mouse toggle and single Settings entry")
+        print("PASS mouse toggle and section restoration")
         exit(0)
     }
     if let item = statusItem(),
@@ -163,6 +175,26 @@ if ["--quick","--quick-mouse"].contains(CommandLine.arguments.last ?? "") {
         try Data().write(to:folder.appendingPathComponent("open"))
         print("Using status button performClick")
     }
+    let entries = folder.appendingPathComponent("entries")
+    waitFor("Recent history",steps:100) { marker("entries") }
+    let copies = try String(contentsOf:entries,encoding:.utf8).split(separator:"\n").map { "quick-copy-" + $0 }
+    guard copies.count == 4, control(copies[0]) != nil, control(copies[1]) != nil,
+          control(copies[2]) == nil, control(copies[3]) == nil else { fail("Recent copy actions") }
+    click(copies[1])
+    click("quick-section-statistics")
+    waitFor("Summary") { marker("summary") && control("quick-summary") != nil }
+    click("quick-section-settings")
+    waitFor("Compact panel") { marker("compact") }
+    guard let compact = windows().compactMap(frame).first(where:{ $0.width == 328 && $0.height == 300 }),
+          let before = control("quick-pin").flatMap(frame) else { fail("Compact settings geometry") }
+    scroll(-200,at:CGPoint(x:compact.midX,y:compact.midY))
+    print("Compact panel",compact,"pin",before,"after",String(describing:control("quick-pin").flatMap(frame)))
+    waitFor("Compact settings scroll") {
+        guard let after = control("quick-pin").flatMap(frame) else { return false }
+        return after.midY < before.midY && compact.contains(after)
+    }
+    try Data().write(to:folder.appendingPathComponent("scrolled"))
+    print("PASS compact panel scrolls")
     waitFor("Panel",steps:80) { marker("started") }
     for id in ["edit-enabled","edit-decide","edit-fast"] { click(id) }
     guard let row = control("edit-model").flatMap(frame),
@@ -170,11 +202,7 @@ if ["--quick","--quick-mouse"].contains(CommandLine.arguments.last ?? "") {
           let panel = windows().compactMap(frame).first(where:{ $0.width == 328 }),
           panel.contains(row),panel.contains(pin) else { fail("Quick controls outside panel") }
     for delta:Int32 in [-80,80] {
-        guard front(),let event = CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,
-                                         wheel1:delta,wheel2:0,wheel3:0) else { fail("Scroll event") }
-        event.location = CGPoint(x:panel.midX,y:row.midY)
-        event.postToPid(pid)
-        RunLoop.current.run(until:Date().addingTimeInterval(0.15))
+        scroll(delta,at:CGPoint(x:panel.midX,y:row.midY))
         guard control("edit-model").flatMap(frame) == row,control("quick-pin").flatMap(frame) == pin
         else { fail("Quick settings moved on scroll") }
     }
@@ -196,7 +224,9 @@ if ["--quick","--quick-mouse"].contains(CommandLine.arguments.last ?? "") {
     }
     for id in ["quick-offline","quick-pin","quick-record"] { click(id) }
     guard let toggle = control("quick-offline"),attr(toggle,kAXEnabledAttribute) as? Bool == false else {fail("Offline must be locked")}
+    click("quick-section-statistics")
     click("quick-cancel")
+    click("quick-section-history")
     click("quick-record")
     RunLoop.current.run(until:Date().addingTimeInterval(1))
     click("quick-record")
