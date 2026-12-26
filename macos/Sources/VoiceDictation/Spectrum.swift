@@ -70,8 +70,14 @@ final class CaptureWriter: @unchecked Sendable {
     private var latest = VoiceLevels()
     private var failed = false
     private var frames = 0
-    var state:(VoiceLevels,Bool,Bool) {
-        lock.withLock { (latest,failed,frames >= 24000*1800) }
+    // UI readers never wait for conversion, recovery writes or the AAC encoder.
+    private let snapshotLock = NSLock()
+    private var snapshot = (levels:VoiceLevels(),failed:false,capped:false)
+    var state:(levels:VoiceLevels,failed:Bool,capped:Bool) {
+        snapshotLock.withLock { snapshot }
+    }
+    private func publish() {
+        snapshotLock.withLock { snapshot = (latest,failed,frames >= 24000*1800) }
     }
     init(url:URL,source:AVAudioFormat) throws {
         guard source.sampleRate > 0,source.channelCount > 0,
@@ -85,6 +91,7 @@ final class CaptureWriter: @unchecked Sendable {
         lock.withLock {
             guard !failed,file != nil else { return }
             do { try convert(buffer) } catch { failed = true }
+            publish()
         }
     }
     private func convert(_ buffer:AVAudioPCMBuffer?) throws {
@@ -112,6 +119,7 @@ final class CaptureWriter: @unchecked Sendable {
     func finish() -> Bool {
         lock.withLock {
             if !failed { do { try convert(nil) } catch { failed = true } }
+            publish()
             file = nil
             recovery.close(finalized:!failed)
             return !failed && frames > 0
@@ -146,10 +154,11 @@ enum Recording {
         if case .mic(let mic) = self { return mic.stop() }
         return true
     }
-    func levels(_ now:Double) -> VoiceLevels {
+    func levels() -> VoiceLevels {
         switch self {
-        case .mic(let mic): return mic.writer.state.0
+        case .mic(let mic): return mic.writer.state.levels
         case .sample(let list,let start,let step):
+            let now = ProcessInfo.processInfo.systemUptime
             let index = max(0,Int((now-start)/step))
             guard index < list.count else { return VoiceLevels() }
             var value = list[index]
