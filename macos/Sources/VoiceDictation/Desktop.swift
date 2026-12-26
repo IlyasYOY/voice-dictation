@@ -184,12 +184,11 @@ struct Home: View {
     @State private var vocabularyTransferStatus = ""
     var body: some View {
         GeometryReader { geo in
-            let width = geo.size.width
-            let wide = width >= 760
-            let split = PaneDivider.position(in:width,fraction:app.dictationFraction)
+            let wide = geo.size.width >= 760
             HStack(spacing:0) {
                 if wide {
-                    dictation.frame(width:split)
+                    dictation
+                    Divider().allowsHitTesting(false)
                 }
                 VStack(spacing:0) {
                     if let detail = app.detail {
@@ -217,16 +216,7 @@ struct Home: View {
                         }
                     }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
-            }.overlay(alignment:.leading) {
-                if wide {
-                    PaneDivider(position:split,width:width) { fraction, commit in
-                        app.dictationFraction = fraction
-                        if commit { app.defaults.set(fraction,forKey:"dictationFraction") }
-                    }
-                    .frame(width:PaneDivider.hitWidth)
-                    .frame(maxHeight:.infinity)
-                    .offset(x:split - PaneDivider.hitWidth/2)
-                }
+                 .frame(width:wide ? 380 : nil)
             }.onChange(of:wide ? app.secondary : app.pane) { _,section in if section != 1 { app.playback.stop() } }
         }.background(colors == .dark ? Color(red:28/255,green:25/255,blue:34/255) : Color(red:252/255,green:249/255,blue:1))
          .tint(colors == .dark ? Color(red:0.80,green:0.72,blue:0.95) : Color(red:120/255,green:86/255,blue:177/255))

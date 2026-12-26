@@ -47,7 +47,6 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
         if page != nil { playback.stop() }
         detail = page
     }
-    @Published var dictationFraction = PaneDivider.initial
     @Published var pane = 0
     @Published var secondary = 1
     @Published var message = ""
@@ -69,8 +68,7 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
         self.check = check
         defaults = check?.defaults ?? .standard
         super.init()
-        defaults.register(defaults: ["replaceSelection": true, "dictationFraction": PaneDivider.initial])
-        dictationFraction = defaults.double(forKey:"dictationFraction")
+        defaults.register(defaults: ["replaceSelection": true])
     }
     var history: History?
     var recording: Recording?

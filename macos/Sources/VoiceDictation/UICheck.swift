@@ -230,16 +230,6 @@ final class UICheck {
                 try await exerciseTextEdit(app)
                 print("PASS TextEdit")
             } else if restart {
-                try require(abs(app.dictationFraction - 0.32) < 0.001,"Split preference restored")
-                // Window managers can choose a different width on each launch.
-                if app.home.contentView!.bounds.width < 875 {
-                    app.home.setContentSize(NSSize(width:930,height:590))
-                    try await Task.sleep(for:.milliseconds(220))
-                }
-                let width = app.home.contentView!.bounds.width
-                let restored = (width * app.dictationFraction).rounded()
-                try checkDivider(app.home, at:restored)
-                print("PASS restored split at \(restored) of \(width)")
                 try require(app.keys[.hold] != nil && app.keys[.hold]?.shortcut.code == UInt32(kVK_ANSI_J)
                             && app.shortcutCapture == nil, "Shortcut restore")
                 try require(history.rows.contains { $0.text?.hasPrefix("A rainbow") == true }
@@ -1169,71 +1159,6 @@ final class UICheck {
         print("PASS dictionary CRUD, mock cloud, auth, quota, redirect, 503, timeout, offline. Requests=\(requests)")
     }
 
-    @MainActor private func checkDivider(_ window:NSWindow, at x:CGFloat) throws {
-        guard let content = window.contentView else { throw Failure("No main content") }
-        let point = NSPoint(x:x,y:content.bounds.midY)
-        guard let handle = content.hitTest(point) as? PaneDivider.Handle else {
-            throw Failure("Missing draggable divider at \(x) of \(content.bounds.width)")
-        }
-        let bounds = handle.convert(handle.bounds,to:content)
-        try require(abs(bounds.midX-x) < 1 && bounds.height >= content.bounds.height-1,"Divider geometry")
-    }
-
-    @MainActor private func exerciseDivider(_ app:DictationApp) async throws {
-        let home = app.home!
-        app.openHistory()
-        home.setContentSize(NSSize(width:1000,height:600))
-        home.appearance = NSAppearance(named:.darkAqua)
-        try await Task.sleep(for:.milliseconds(450))
-        let width = home.contentView!.bounds.width
-        let first = (width * 0.43).rounded()
-        let last = width - 380
-        let saved = (width * 0.32).rounded()
-        func mouse(_ type:NSEvent.EventType, _ x:CGFloat, clicks:Int = 1) throws {
-            guard let event = NSEvent.mouseEvent(with:type,location:NSPoint(x:x,y:300),
-                modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
-                windowNumber:home.windowNumber,context:nil,eventNumber:0,clickCount:clicks,pressure:1)
-                else { throw Failure("Divider event") }
-            NSApp.sendEvent(event)
-        }
-        func drag(from x:CGFloat, to y:CGFloat, expected:CGFloat) async throws {
-            try checkDivider(home,at:x)
-            // Grab off center, then move past the original hit area.
-            try mouse(.leftMouseDown,x+4)
-            try mouse(.leftMouseDragged,y+4)
-            try await Task.sleep(for:.milliseconds(200))
-            let live = app.dictationFraction
-            try mouse(.leftMouseUp,y+4)
-            try require(abs(live * width - expected) < 1,"Live split expected \(expected), actual \(live) key=\(home.isKeyWindow)")
-            try await Task.sleep(for:.milliseconds(100))
-            try checkDivider(home,at:expected)
-        }
-        try await drag(from:first,to:100,expected:280)
-        try capture(home,"split-history")
-        try await drag(from:280,to:width-100,expected:last)
-        try capture(home,"split-dictation")
-        try mouse(.leftMouseDown,last,clicks:2)
-        try mouse(.leftMouseUp,last,clicks:2)
-        try await Task.sleep(for:.milliseconds(150))
-        try await drag(from:first,to:saved,expected:saved)
-        app.openPreferences()
-        try await Task.sleep(for:.milliseconds(180))
-        try checkDivider(home,at:(home.contentView!.bounds.width * saved / width).rounded())
-        try capture(home,"split-settings")
-        app.openHistory()
-        for testWidth:CGFloat in [760,550,1000] {
-            for _ in 0..<4 {
-                home.setContentSize(NSSize(width:testWidth,height:600))
-                try await Task.sleep(for:.milliseconds(180))
-                if home.contentView!.bounds.width == testWidth { break }
-            }
-            try require(home.contentView!.bounds.width == testWidth,"Test window resized externally")
-            if testWidth >= 760 { try checkDivider(home,at:max(280,(testWidth * saved / width).rounded())) }
-            else { try require(!(home.contentView?.hitTest(NSPoint(x:280,y:300)) is PaneDivider.Handle),"Compact divider") }
-        }
-        print("PASS divider drag \(first) → 280 → \(last), double-click reset, \(saved), settings and compact resize")
-    }
-
     @MainActor private func exercise(_ app: DictationApp, _ history: History) async throws {
         let window = app.home!
         if !AXIsProcessTrusted() { try require(Editor.capture() == nil, "Untrusted AX") }
@@ -1588,7 +1513,6 @@ final class UICheck {
         Language.russian = true
         app.rebuildMenu()
         print("PASS statistics, P90, ZIP export, English view")
-        try await exerciseDivider(app)
         denied = true
         final class AlertCheck: @unchecked Sendable { var visible = false }
         let alert = AlertCheck()
