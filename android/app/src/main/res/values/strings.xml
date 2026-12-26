@@ -7,6 +7,14 @@
   <string name="text_processing_luna_fast_hint">Faster text processing. Tokens cost 2× as much.</string>
   <string name="text_processing_enable">Enable after recognition</string>
   <string name="text_processing_model">Text model</string>
+  <string name="reasoning_effort">Reasoning effort</string>
+  <string name="reasoning_default">Model default</string>
+  <string name="reasoning_none">None</string>
+  <string name="reasoning_low">Low</string>
+  <string name="reasoning_medium">Medium</string>
+  <string name="reasoning_high">High</string>
+  <string name="reasoning_xhigh">Extra high</string>
+  <string name="reasoning_max">Maximum</string>
   <string name="text_processing_prompt">Editing prompt</string>
   <string name="text_processing_prompt_hint">Describe how to edit the recognized text. Up to 8,000 characters.</string>
   <string name="text_processing_save">Save processing settings</string>

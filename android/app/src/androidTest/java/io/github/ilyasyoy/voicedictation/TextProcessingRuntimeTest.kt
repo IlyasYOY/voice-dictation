@@ -76,7 +76,8 @@ class TextProcessingRuntimeTest {
         return repository.record(file)!!.id
     }
     @Test fun repeatStartsImmediatelyWithCurrentGlobalSettingsAndBothVersionsStayCopyable() {
-        val global = TextProcessingSettings(false, "gpt-6-luna", "Current global prompt")
+        val global = TextProcessingSettings(false, "gpt-6-luna", "Current global prompt",
+            reasoningByModel = mapOf("gpt-6-luna" to "high"))
         TextProcessingPreferences(context).save(global)
         lateinit var id: String
         instrumentation.runOnMainSync {
@@ -216,6 +217,10 @@ class TextProcessingRuntimeTest {
             compose.onNodeWithTag("open_settings").performClick()
             assertEquals(0, calls)
             compose.onNodeWithTag("expand_text_processing").performScrollTo().performClick()
+            val effort = compose.onNodeWithTag("processing_reasoning")
+            effort.performScrollTo().performClick()
+            compose.onNodeWithTag("processing_reasoning_option_none").performClick()
+            assertNull(TextProcessingPreferences(context).read().reasoningEffort)
             val fast = compose.onNodeWithTag("processing_luna_fast")
             fast.performScrollTo().assertIsOff().performClick().assertIsOn()
             assertFalse(TextProcessingPreferences(context).read().lunaFastMode)
@@ -223,12 +228,16 @@ class TextProcessingRuntimeTest {
             assertTrue(TextProcessingPreferences(context).read().lunaFastMode)
             scenario.recreate()
             fast.performScrollTo().assertIsOn()
+            assertEquals("none", TextProcessingPreferences(context).read().reasoningEffort)
             compose.onNodeWithTag("processing_enabled").performScrollTo().assertIsOff().performClick()
             compose.onNodeWithTag("processing_model").performScrollTo()
                 .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.SetText)).performClick()
             capture("models-dropdown-light")
             compose.onNodeWithTag("processing_model_option_gpt-6.1-sol").performClick()
             fast.assertDoesNotExist()
+            effort.performScrollTo().performClick()
+            compose.onNodeWithTag("processing_reasoning_option_none").assertDoesNotExist()
+            compose.onNodeWithTag("processing_reasoning_option_high").performClick()
             compose.onNodeWithTag("processing_prompt").performScrollTo().performTextReplacement("Исправь пунктуацию, сохрани смысл.")
             assertFalse(TextProcessingPreferences(context).read().enabled)
             compose.onNodeWithTag("save_processing_settings").performScrollTo().performClick()
@@ -242,6 +251,8 @@ class TextProcessingRuntimeTest {
             scenario.recreate()
             compose.onNodeWithTag("processing_enabled").performScrollTo().assertIsOn()
             compose.onNodeWithTag("processing_model").performScrollTo().assertContentDescriptionEquals("Text model: GPT-6.1 Sol")
+            assertEquals(mapOf("gpt-6-luna" to "none", "gpt-6.1-sol" to "high"),
+                TextProcessingPreferences(context).read().reasoningByModel)
             assertEquals(2, calls); capture("settings-light")
             shell("cmd uimode night yes")
             compose.onNodeWithTag("processing_model").performScrollTo().performClick()

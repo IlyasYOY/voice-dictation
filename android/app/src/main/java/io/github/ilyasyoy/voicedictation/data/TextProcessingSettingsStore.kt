@@ -12,7 +12,13 @@ internal class TextProcessingSettingsStore(private val file: File, private val c
         return TextProcessingSettings(values.getProperty("enabled").toBooleanStrict(),
             checkNotNull(values.getProperty("model")), checkNotNull(values.getProperty("prompt")),
             lunaFastMode = values.getProperty("lunaFastMode") == "true",
-            onlyWhenNeeded = values.getProperty("onlyWhenNeeded") == "true").also { check(it.valid) }
+            onlyWhenNeeded = values.getProperty("onlyWhenNeeded") == "true",
+            reasoningByModel = buildMap {
+                for (model in TextModels.predefined) {
+                    val effort = values.getProperty("reasoning.$model") ?: continue
+                    if (effort in TextModels.reasoningLevels(model)) put(model, effort)
+                }
+            }).also { check(it.valid) }
     }
     fun save(settings: TextProcessingSettings) {
         require(settings.valid)
@@ -21,6 +27,9 @@ internal class TextProcessingSettingsStore(private val file: File, private val c
             setProperty("model", settings.model); setProperty("prompt", settings.prompt)
             setProperty("lunaFastMode", settings.lunaFastMode.toString())
             setProperty("onlyWhenNeeded", settings.onlyWhenNeeded.toString())
+            for ((model, effort) in settings.reasoningByModel) {
+                if (effort in TextModels.reasoningLevels(model)) setProperty("reasoning.$model", effort)
+            }
         }
         commit.write(file, values)
     }

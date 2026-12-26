@@ -26,12 +26,31 @@ class OpenAiTextProcessorTest {
         val json = JSONObject(request.body.readUtf8())
         assertEquals("gpt-6-luna", json.getString("model")); assertFalse(json.getBoolean("store"))
         assertEquals("default", json.getString("service_tier"))
+        assertFalse(json.has("reasoning"))
         assertFalse(json.has("tools")); assertFalse(json.has("conversation")); assertFalse(json.has("previous_response_id"))
         assertTrue(json.getString("instructions").contains("Shorten")); assertFalse(json.getString("instructions").contains(original))
         val input = json.getJSONArray("input").getJSONObject(0)
         assertEquals("user", input.getString("role")); assertEquals(original, JSONObject(input.getString("content")).getString("transcript"))
         assertEquals(1, server.requestCount)
     }
+    @Test fun onlySupportedEffortForTheSelectedModelGoesToResponses() = runBlocking {
+        val options = TextProcessingSettings(true, lunaFastMode = true, reasoningByModel = mapOf(
+            TextModels.LUNA to "none", "gpt-6.1-sol" to "none", "gpt-6-astra" to "high",
+            "gpt-4.1" to "low", "gpt-6-sol" to "unknown", "gpt-6.1-terra" to "max"))
+        for (model in TextModels.predefined) {
+            val result = JSONObject(response())
+            result.getJSONArray("output").put(JSONObject().put("type", "reasoning").put("text", "internal"))
+            server.enqueue(MockResponse().setBody(result.toString()))
+            assertEquals("Edited 🌍", processor.process("Original", "synthetic", options.copy(model = model)))
+            val json = JSONObject(server.takeRequest(3, TimeUnit.SECONDS)!!.body.readUtf8())
+            val expected = mapOf(TextModels.LUNA to "none", "gpt-6-astra" to "high", "gpt-6.1-terra" to "max")[model]
+            if (expected == null) assertFalse(json.has("reasoning"))
+            else assertEquals(expected, json.getJSONObject("reasoning").getString("effort"))
+            if (model == TextModels.LUNA) assertEquals("fast", json.getString("service_tier"))
+            else assertFalse(json.has("service_tier"))
+        }
+    }
+
     @Test fun fastModeIsOnlySentForLuna() = runBlocking {
         server.enqueue(MockResponse().setBody(response()))
         processor.process("Original", "synthetic", TextProcessingSettings(true, lunaFastMode = true))

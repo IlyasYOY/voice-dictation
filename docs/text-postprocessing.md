@@ -2,6 +2,20 @@
 
 Processing is disabled on upgrade and first install. Settings explicitly saves the enabled switch, a dropdown text model and the editing prompt. New settings default to **GPT-6 Luna**, API ID `gpt-6-luna`; an existing saved choice is preserved. Opening Settings, choosing a model and saving settings send no requests. The UI explains the separate text request and possible additional API cost.
 
+## Reasoning effort
+
+Choose an effort level below the text model. Android applies the change on Save. The Mac window and menu bar panel apply it immediately, keeping any unsaved prompt separate. Each device remembers one choice per model. You can change the model and effort for manual history edits with automatic editing off.
+
+**Model default** omits `reasoning` from the request, including after an upgrade. **None** explicitly sends `reasoning.effort` set to `none`. Switching back to a model restores its level. Refreshing the model list preserves these choices.
+
+| Text models | Explicit levels |
+| --- | --- |
+| [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna), [GPT-6.1 Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra), [GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol) | `none`, `low`, `medium`, `high`, `xhigh`, `max` |
+| [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol), [GPT-6 Astra](https://developers.openai.com/api/docs/models/gpt-6-astra) | `low`, `medium`, `high`, `xhigh`, `max` |
+| [GPT-4.1 mini](https://developers.openai.com/api/docs/models/gpt-4.1-mini), [GPT-4.1](https://developers.openai.com/api/docs/models/gpt-4.1) | Picker hidden, parameter omitted. |
+
+Only the editing request uses this setting. Transcription, **Only when needed** and Luna Fast mode are independent. Higher effort can increase latency and cost. [Reasoning tokens](https://developers.openai.com/api/docs/guides/reasoning) count toward the 16,384-token output limit. If an edit is incomplete, the app keeps the original and any previous successful result without retrying.
+
 ## Fast mode for Luna
 
 With GPT-6 Luna selected, check **Fast mode** and save to request `service_tier: "fast"` for text processing, including **Process text again**. The box is off by default and for existing settings, which requests the Standard tier (`"default"`) for Luna. Choosing another model leaves its request unchanged; the Luna preference is remembered. The [Fast tier costs more](https://developers.openai.com/api/docs/pricing) and does not change audio recognition, the prompt, or offline processing. Switching the checkbox does not itself send anything. For supported accounts the server can report the actual tier as `priority`; elapsed time varies. The app does not automatically retry with another tier. See [OpenAI Fast mode](https://developers.openai.com/api/docs/guides/fast-mode).
@@ -30,7 +44,7 @@ Cancellation after recognition cancels the text request while retaining complete
 
 ## History actions
 
-Recognized and processed versions remain separately copyable. The same card exposes an Edits entry when editing is available, including before the first correction, or when retained linked text differs from both immutable versions. Manual edits or an older retained version remain accessible after processing starts, fails, is cancelled or succeeds. This does not replace the immutable original or the latest processed result. The editor stays mounted while its selected value is typed back to an identical value. Copy and Process again are aligned 48 dp icon buttons, with version-specific accessibility labels and the same retry glyph as recognition retry. Pressing **Process text again** immediately snapshots the **current saved global model, prompt and Luna speed preference**, even when automatic processing is disabled. It always starts from the immutable recognized original. It has no intermediate editor, audio upload, global-settings write or editor/insertion token. Change the model/prompt in Settings before repeating.
+Recognized and processed versions remain separately copyable. The same card exposes an Edits entry when editing is available, including before the first correction, or when retained linked text differs from both immutable versions. Manual edits or an older retained version remain accessible after processing starts, fails, is cancelled or succeeds. This does not replace the immutable original or the latest processed result. The editor stays mounted while its selected value is typed back to an identical value. Copy and Process again are aligned 48 dp icon buttons, with version-specific accessibility labels and the same retry glyph as recognition retry. Pressing **Process text again** immediately snapshots the **current saved global model, reasoning effort, prompt and Luna speed preference**, even when automatic processing is disabled. It always starts from the immutable recognized original. It has no intermediate editor, audio upload, global-settings write or editor/insertion token. Change the model, effort or prompt in Settings before repeating.
 
 All recording cards, including the latest linked text, have the same direct Delete button with confirmation. There is no message overflow menu or Current text action. Time and status sit on the left of a separate padded footer; a plain 48 dp delete target sits on the right with at least 16 dp between them. Old unlinked saved text remains recoverable/editable as a Text only message, with the same copy control and confirmed deletion of that text only. No ledger/audio/text migration or removal happens on upgrade. The obsolete one-off repeat form is dismissed when restoring old UI state; scroll positions, expansions, Words edits and durable recording data remain readable.
 
