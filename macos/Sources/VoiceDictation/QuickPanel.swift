@@ -173,24 +173,34 @@ struct EditingControls: View {
     var body: some View {
         Toggle(tr("Обработка текста","Edit transcript"),isOn:app.editBinding(\.enabled))
             .accessibilityIdentifier("edit-enabled")
-        Group {
-            Toggle(tr("Только при необходимости","Only when needed"),isOn:app.editBinding(\.decide))
-                .accessibilityIdentifier("edit-decide")
+        Toggle(tr("Только при необходимости","Only when needed"),isOn:app.editBinding(\.decide))
+            .accessibilityIdentifier("edit-decide").disabled(!app.editOptions.enabled)
+        HStack {
+            Text(tr("Модель","Model"))
+            Spacer()
+            Picker(tr("Модель","Model"),selection:app.editBinding(\.model)) {
+                ForEach(app.choices,id:\.self) { Text($0).tag($0) }
+                if !app.choices.contains(app.editOptions.model) {
+                    Text(app.editOptions.model+tr(" · нет в списке"," · unavailable")).tag(app.editOptions.model)
+                }
+            }.labelsHidden().frame(maxWidth:175,alignment:.trailing).accessibilityIdentifier("edit-model")
+        }
+        if !app.editOptions.reasoningLevels.isEmpty {
             HStack {
-                Text(tr("Модель","Model"))
+                Text(tr("Уровень reasoning","Reasoning effort"))
                 Spacer()
-                Picker(tr("Модель","Model"),selection:app.editBinding(\.model)) {
-                    ForEach(app.choices,id:\.self) { Text($0).tag($0) }
-                    if !app.choices.contains(app.editOptions.model) {
-                        Text(app.editOptions.model+tr(" · нет в списке"," · unavailable")).tag(app.editOptions.model)
+                Picker(tr("Уровень reasoning","Reasoning effort"),selection:app.editBinding(\.reasoningEffort)) {
+                    Text(tr("По умолчанию модели","Model default")).tag(nil as ReasoningEffort?)
+                    ForEach(app.editOptions.reasoningLevels,id:\.self) { level in
+                        Text(level.label).tag(Optional(level))
                     }
-                }.labelsHidden().frame(maxWidth:175,alignment:.trailing).accessibilityIdentifier("edit-model")
+                }.labelsHidden().frame(maxWidth:175,alignment:.trailing).accessibilityIdentifier("edit-reasoning")
             }
-            if app.editOptions.model == "gpt-6-luna" {
-                Toggle(tr("Быстрый режим Luna · дороже","Luna fast mode · higher cost"),isOn:app.editBinding(\.fast))
-                    .accessibilityIdentifier("edit-fast")
-            }
-        }.disabled(!app.editOptions.enabled)
+        }
+        if app.editOptions.model == "gpt-6-luna" {
+            Toggle(tr("Быстрый режим Luna · дороже","Luna fast mode · higher cost"),isOn:app.editBinding(\.fast))
+                .accessibilityIdentifier("edit-fast").disabled(!app.editOptions.enabled)
+        }
     }
 }
 

@@ -24,6 +24,14 @@ object TextModels {
     // Keep the old nano label for a saved choice, but never offer the shut-down model as a new choice.
     val predefined: List<String> get() = names.keys.filter { it != "gpt-4.1-nano" }
     fun label(id: String): String = names[id] ?: id
+
+    private val efforts = listOf("low", "medium", "high", "xhigh", "max")
+    private val effortsWithNone = listOf("none") + efforts
+    fun reasoningLevels(model: String): List<String> = when (model) {
+        LUNA, "gpt-6.1-terra", "gpt-6-sol" -> effortsWithNone
+        "gpt-6.1-sol", "gpt-6-astra" -> efforts
+        else -> emptyList()
+    }
     fun supported(ids: List<String>): List<String> = predefined.filter { it in ids }
 }
 

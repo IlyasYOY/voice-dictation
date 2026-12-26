@@ -58,6 +58,7 @@ internal fun TextProcessingSettingsCard(settings: TextProcessingSettings?, enabl
             var prompt by rememberSaveable(settings) { mutableStateOf(settings?.prompt ?: TextProcessingSettings.DEFAULT_PROMPT) }
             var lunaFastMode by rememberSaveable(settings) { mutableStateOf(settings?.lunaFastMode ?: false) }
             var onlyWhenNeeded by rememberSaveable(settings) { mutableStateOf(settings?.onlyWhenNeeded ?: false) }
+            var efforts by rememberSaveable(settings) { mutableStateOf(settings?.reasoningByModel.orEmpty()) }
             var failed by remember { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -66,7 +67,18 @@ internal fun TextProcessingSettingsCard(settings: TextProcessingSettings?, enabl
                 Switch(active, { active = it; failed = false }, enabled = enabled,
                     modifier = Modifier.testTag("processing_enabled").semantics { contentDescription = label })
             }
-            TextModelDropdown(model, { model = it; failed = false }, catalog.models, enabled)
+            ProcessingDropdown(stringResource(R.string.text_processing_model), "processing_model",
+                model, (listOf(model) + catalog.models).distinct(), enabled, { TextModels.label(it) }) {
+                model = it; failed = false
+            }
+            val levels = TextModels.reasoningLevels(model)
+            if (levels.isNotEmpty()) {
+                ProcessingDropdown(stringResource(R.string.reasoning_effort), "processing_reasoning",
+                    efforts[model].orEmpty(), listOf("") + levels, enabled, { reasoningLabel(it) }) {
+                    efforts = if (it.isEmpty()) efforts - model else efforts + (model to it)
+                    failed = false
+                }
+            }
             onRefresh?.let { refresh ->
                 OutlinedButton(refresh, enabled = enabled && !catalog.loading,
                     modifier = Modifier.fillMaxWidth().testTag("refresh_processing_models")) {
@@ -113,7 +125,8 @@ internal fun TextProcessingSettingsCard(settings: TextProcessingSettings?, enabl
             OutlinedTextField(prompt, { prompt = it; failed = false }, Modifier.fillMaxWidth().testTag("processing_prompt"),
                 label = { Text(stringResource(R.string.text_processing_prompt)) }, minLines = 3, maxLines = 7, enabled = enabled,
                 supportingText = { Text(stringResource(R.string.text_processing_prompt_hint)) }, isError = prompt.length > 8000)
-            val candidate = TextProcessingSettings(active, model, prompt, lunaFastMode = lunaFastMode, onlyWhenNeeded = onlyWhenNeeded)
+            val candidate = TextProcessingSettings(active, model, prompt, lunaFastMode = lunaFastMode,
+                onlyWhenNeeded = onlyWhenNeeded, reasoningByModel = efforts)
             Button({ failed = !onSave(candidate) }, enabled = enabled && candidate.valid && candidate != settings,
                 modifier = Modifier.fillMaxWidth().testTag("save_processing_settings")) {
                 Text(stringResource(R.string.text_processing_save))
@@ -125,28 +138,40 @@ internal fun TextProcessingSettingsCard(settings: TextProcessingSettings?, enabl
 }
 
 @Composable
-private fun TextModelDropdown(model: String, onModel: (String) -> Unit, models: List<String>, enabled: Boolean) {
+private fun reasoningLabel(value: String) = stringResource(when (value) {
+    "none" -> R.string.reasoning_none
+    "low" -> R.string.reasoning_low
+    "medium" -> R.string.reasoning_medium
+    "high" -> R.string.reasoning_high
+    "xhigh" -> R.string.reasoning_xhigh
+    "max" -> R.string.reasoning_max
+    else -> R.string.reasoning_default
+})
+
+@Composable
+private fun ProcessingDropdown(label: String, tag: String, value: String, options: List<String>, enabled: Boolean,
+    display: @Composable (String) -> String, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     var menuWidth by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    val modelLabel = stringResource(R.string.text_processing_model)
+    val selectedLabel = display(value)
     val expandedLabel = stringResource(if (expanded) R.string.history_drawer_expanded else R.string.history_drawer_collapsed)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(modelLabel, style = MaterialTheme.typography.labelMedium)
+        Text(label, style = MaterialTheme.typography.labelMedium)
         Box(Modifier.onSizeChanged { menuWidth = it.width }) {
             OutlinedButton({ expanded = !expanded }, enabled = enabled,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("processing_model").semantics {
-                    contentDescription = modelLabel + ": " + TextModels.label(model)
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(tag).semantics {
+                    contentDescription = "$label: $selectedLabel"
                     stateDescription = expandedLabel
                 }) {
-                Text(TextModels.label(model), Modifier.weight(1f))
+                Text(selectedLabel, Modifier.weight(1f))
                 Text("⌄", Modifier.clearAndSetSemantics { })
             }
             DropdownMenu(expanded, { expanded = false }, Modifier.width(with(density) { menuWidth.toDp() }).heightIn(max = 360.dp)) {
-                (listOf(model) + models).distinct().forEach { id ->
-                    DropdownMenuItem(text = { Text(TextModels.label(id)) },
-                        onClick = { onModel(id); expanded = false },
-                        modifier = Modifier.testTag("processing_model_option_$id").semantics { selected = id == model })
+                options.forEach { id ->
+                    DropdownMenuItem(text = { Text(display(id)) },
+                        onClick = { onSelect(id); expanded = false },
+                        modifier = Modifier.testTag("${tag}_option_${id.ifEmpty { "default" }}").semantics { selected = id == value })
                 }
             }
         }

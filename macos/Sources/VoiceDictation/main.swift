@@ -693,7 +693,10 @@ if CommandLine.arguments.dropFirst().first == "--check-access" {
     if Bundle.main.bundleURL.pathExtension == "app" {
         precondition(Preferences.appVersion?.isEmpty == false, "Missing version in Settings")
     }
-    try MainActor.assumeIsolated { try checkHistoryLayout() }
+    try MainActor.assumeIsolated {
+        try checkHistoryLayout()
+        try UICheck.checkEditSettings()
+    }
     do {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false,attributes:nil)

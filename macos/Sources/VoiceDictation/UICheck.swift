@@ -47,6 +47,53 @@ final class UICheck {
             try FileManager.default.createDirectory(at: self.output, withIntermediateDirectories: false)
         } else if !FileManager.default.fileExists(atPath: self.output.path) { throw Failure("Missing check") }
     }
+    @MainActor static func checkEditSettings() throws {
+        let tmp = FileManager.default.temporaryDirectory
+        let check = try UICheck(fixtures:tmp,output:tmp,id:UUID(),restart:false)
+        defer {
+            check.pasteboard.releaseGlobally()
+            check.defaults.removePersistentDomain(forName:check.suite)
+            try? FileManager.default.removeItem(at:check.output)
+        }
+        let legacy = #"{"model":"gpt-6-luna","enabled":false,"fast":true,"decide":true,"prompt":"Original"}"#
+        check.defaults.set(Data(legacy.utf8),forKey:"editing")
+        check.defaults.set(true,forKey:"hasKey")
+        let app = DictationApp(check:check)
+        app.editOptions = app.savedEdit
+        let cloud = Cloud(key:"fixture",allowed:{ false })
+        func payload() throws -> Cloud.JSON { try cloud.editPayload("Synthetic",settings:app.savedEdit) }
+        let initial = try payload()
+        precondition(initial["reasoning"] == nil && initial["service_tier"] as? String == "fast")
+        app.editOptions.prompt = "Draft"
+        let effort = app.editBinding(\.reasoningEffort)
+        let model = app.editBinding(\.model)
+        effort.wrappedValue = ReasoningEffort.none
+        let luna = try payload()
+        precondition(luna["reasoning"] as? [String:String] == ["effort":"none"] && luna["service_tier"] as? String == "fast")
+        model.wrappedValue = "gpt-6-astra"
+        precondition(effort.wrappedValue == nil && !app.editOptions.reasoningLevels.contains(.none))
+        effort.wrappedValue = .high
+        let astra = try payload()
+        precondition(astra["reasoning"] as? [String:String] == ["effort":"high"] && astra["service_tier"] == nil)
+        model.wrappedValue = "gpt-4.1-mini"
+        let legacyModel = try payload()
+        precondition(app.editOptions.reasoningLevels.isEmpty && legacyModel["reasoning"] == nil)
+        model.wrappedValue = "gpt-6-luna"
+        precondition(effort.wrappedValue == ReasoningEffort.none)
+        effort.wrappedValue = nil
+        let reset = try payload()
+        precondition(reset["reasoning"] == nil && !app.savedEdit.enabled && app.savedEdit.decide)
+        model.wrappedValue = "gpt-6-astra"
+        precondition(app.savedEdit.reasoningEffort == .high && app.savedEdit.prompt == "Original" && app.editOptions.prompt == "Draft")
+        let invalid = #"{"model":"gpt-6.1-sol","enabled":true,"fast":false,"decide":false,"prompt":"Keep","reasoningByModel":{"gpt-6.1-sol":"none","gpt-6-sol":"future"}}"#
+        check.defaults.set(Data(invalid.utf8),forKey:"editing")
+        var restored = app.savedEdit
+        precondition(restored.reasoningEffort == nil && restored.prompt == "Keep")
+        restored.model = "gpt-6-sol"
+        precondition(restored.reasoningEffort == nil)
+        print("PASS editing preferences, per-model reasoning, defaults, Fast and draft isolation")
+    }
+
     func record(to file: URL) throws -> Recording {
         let source = fixtures.appendingPathComponent(sample + ".m4a")
         let audio = try AVAudioFile(forReading: source)
@@ -1093,6 +1140,7 @@ final class UICheck {
         options.enabled = true
         options.fast = true
         options.decide = true
+        options.reasoningEffort = .low
         defaults.set(try JSONEncoder().encode(options),forKey:"editing")
         var paths = [String]()
         var score = 0.95
@@ -1106,13 +1154,16 @@ final class UICheck {
             let rows = try JSONSerialization.jsonObject(with: Data(contentsOf:self.storage.appendingPathComponent("history.json"))) as? [String:Any]
             savedFirst = savedFirst && (rows?["entries"] as? [[String:Any]])?.first?["text"] as? String == "First original."
             if path == "decisions" {
+                let decision = try JSONSerialization.jsonObject(with:request.httpBody!) as? Cloud.JSON
+                correctPayload = correctPayload && decision?["reasoning"] == nil
                 if score < 0 { try await Task.sleep(for:.seconds(3)) }
                 let json = try JSONSerialization.data(withJSONObject:["answers":[["name":"leave_unchanged","type":"predicate","probability":score]]])
                 return (json,200)
             }
             let body = try JSONSerialization.jsonObject(with:request.httpBody!) as? [String:Any]
             correctPayload = correctPayload && body?["store"] as? Bool == false && body?["service_tier"] as? String == "fast" && String(decoding:request.httpBody!,as:UTF8.self).contains("First original.")
-            return (Data(#"{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Edited."}]}]}"#.utf8),editStatus)
+            correctPayload = correctPayload && (body?["reasoning"] as? [String:String])?["effort"] == options.reasoningEffort?.rawValue
+            return (Data(#"{"status":"completed","output":[{"type":"reasoning"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Edited."}]}]}"#.utf8),editStatus)
         }
         for probability in [0.95,0.949,-1.0] {
             paths = []
@@ -1128,6 +1179,9 @@ final class UICheck {
         latest.manual = "Manual"
         try history.save(latest)
         paths = []
+        options.enabled = false
+        options.reasoningEffort = .high
+        defaults.set(try JSONEncoder().encode(options),forKey:"editing")
         editStatus = 500
         app.retry(latest,editOnly:true)
         await app.task?.value

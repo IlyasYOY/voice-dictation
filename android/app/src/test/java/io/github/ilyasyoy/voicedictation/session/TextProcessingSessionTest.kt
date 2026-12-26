@@ -27,8 +27,10 @@ class TextProcessingSessionTest {
         val response = CompletableDeferred<String>(); var uploads = 0; var processes = 0
         val results = mutableListOf<String>()
         val session = DictationSession(backgroundScope, recorder, Transcriber { _, _ -> uploads++; "Original words" },
-            recordings = StoredRecordingRetention(repository, true), processingSettings = { TextProcessingSettings(true) },
-            textProcessor = TextProcessor { original, key, _ ->
+            recordings = StoredRecordingRetention(repository, true),
+            processingSettings = { TextProcessingSettings(true, reasoningByModel = mapOf(TextModels.LUNA to "low")) },
+            textProcessor = TextProcessor { original, key, settings ->
+                assertEquals("low", settings.reasoningEffort)
                 processes++; assertEquals("Original words", original); assertEquals("synthetic", key)
                 assertEquals("Original words", repository().records().single().transcript)
                 assertTrue(repository().pending().isEmpty()); response.await()
@@ -78,8 +80,12 @@ class TextProcessingSessionTest {
         assertTrue(saved.editingSkipped)
         assertEquals("", saved.processedText)
         assertEquals("Keep this.", repository().savedText(RecordingTextSlot.MAIN))
-        val edited = processSavedText(repository, saved.id, TextProcessingSettings(true, onlyWhenNeeded = true),
-            loadKey = { "synthetic" }, processor = TextProcessor { original, _, _ -> "$original Edited." })
+        val manual = TextProcessingSettings(true, onlyWhenNeeded = true, reasoningByModel = mapOf(TextModels.LUNA to "high"))
+        val edited = processSavedText(repository, saved.id, manual,
+            loadKey = { "synthetic" }, processor = TextProcessor { original, _, settings ->
+                assertEquals("high", settings.reasoningEffort)
+                "$original Edited."
+            })
         assertEquals("Keep this. Edited.", edited)
         assertFalse(repository().records().single().editingSkipped)
         assertEquals(1, checks)

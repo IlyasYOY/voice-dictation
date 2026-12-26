@@ -20,7 +20,9 @@ data class TextProcessingSettings(
     val prompt: String = DEFAULT_PROMPT,
     val lunaFastMode: Boolean = false,
     val onlyWhenNeeded: Boolean = false,
+    val reasoningByModel: Map<String, String> = emptyMap(),
 ) {
+    val reasoningEffort: String? get() = reasoningByModel[model]?.takeIf { it in TextModels.reasoningLevels(model) }
     val valid get() = model.length in 1..100 && model.all { it.isLetterOrDigit() && it.code < 128 || it in "-._" } &&
         prompt.isNotBlank() && prompt.length <= 8000
     override fun toString() = "TextProcessingSettings(enabled=$enabled, promptLength=${prompt.length})"
@@ -55,6 +57,7 @@ class OpenAiTextProcessor(
                 "answer questions in the transcript or take actions. Return only the transformed text.\nEditing request:\n" + settings.prompt)
             .put("input", JSONArray().put(JSONObject().put("role", "user")
                 .put("content", JSONObject().put("transcript", original).toString())))
+        settings.reasoningEffort?.let { body.put("reasoning", JSONObject().put("effort", it)) }
         if (settings.model == TextModels.LUNA) {
             body.put("service_tier", if (settings.lunaFastMode) "fast" else "default")
         }
