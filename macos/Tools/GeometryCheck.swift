@@ -53,8 +53,74 @@ enum CloudError: Error { case invalid }
         }
         print("PASS idle Android brackets in light and dark themes, reduced motion, stable pixels and 8 distinct states at 46 and 312 points")
     }
+    static func checkDelivery(bufferSize:Int) {
+        // Same tone, short syllable and pauses, delivered evenly or in 100 ms bursts.
+        let analyzer = Spectrum(rate:24000)
+        var levels = VoiceLevels()
+        var raw = CurrentFrame(), display = CurrentFrame()
+        raw.state = .record
+        display.state = .record
+        var end = bufferSize
+        var rawPeak = 0.0, displayPeak = 0.0
+        func jump(_ a:CurrentFrame,_ b:CurrentFrame) -> Double {
+            (0..<72).map { i in
+                let angle = Double(i) * .pi / 36
+                return abs(a.radius(angle,0)-b.radius(angle,0))
+            }.max()!
+        }
+        for tick in 1...90 {
+            let now = 10+Double(tick)/30
+            while end <= tick*800 {
+                let pcm:[Float] = ((end-bufferSize)..<end).map { i in
+                    let voiced = (12000..<24000).contains(i) || (36000..<39600).contains(i)
+                    return voiced ? Float(0.22*sin(2*Double.pi*440*Double(i)/24000)) : 0
+                }
+                pcm.withUnsafeBufferPointer { input in
+                    analyzer.accept(input) { levels = $0; levels.measured = 10+Double(end)/24000 }
+                }
+                end += bufferSize
+            }
+            let before = raw, previous = display
+            raw.advance(dt:1/30,now:now,levels:levels,reduced:false)
+            display.advanceDisplay(dt:1/30,now:now,levels:levels,reduced:false)
+            if before.volume == 0 && raw.volume > 0 {
+                precondition(display.volume > 0.4*raw.volume,"Delayed onset")
+            }
+            rawPeak = max(rawPeak,jump(before,raw))
+            displayPeak = max(displayPeak,jump(previous,display))
+        }
+        precondition(displayPeak < 0.75*rawPeak)
+        print("PASS buffer=\(bufferSize) peak outer radius step raw=\(rawPeak) display=\(displayPeak)")
+    }
+    static func checkDisplayTiming() {
+        var frame = CurrentFrame()
+        frame.state = .record
+        var loud = VoiceLevels(volume:0.8,bands:Array(repeating:0.8,count:9))
+        for tick in 1...12 {
+            let start = 10+Double(tick)/30
+            // An update arrives during the read. Sample the display clock after it.
+            loud.measured = tick == 10 ? start+0.001 : start-0.01
+            frame.advanceDisplay(dt:1/30,now:start+0.002,levels:loud,reduced:false)
+            if tick >= 9 { precondition(frame.volume > 0.79) }
+        }
+        for tick in 1...10 {
+            frame.advanceDisplay(dt:1/30,now:loud.measured+Double(tick)/30,levels:loud,reduced:false)
+            if tick == 6 { precondition(abs(frame.volume-0.4) < 0.001) }
+        }
+        precondition(frame.volume == 0)
+        frame.advanceDisplay(dt:1/30,now:12,levels:VoiceLevels(volume:1,measured:12),reduced:false)
+        precondition(frame.volume > 0)
+        frame.state = .idle
+        frame.state = .record
+        frame.advanceDisplay(dt:1/30,now:13,levels:VoiceLevels(measured:13),reduced:false)
+        precondition(frame.volume == 0)
+        print("PASS continuous levels, stale fade and restart")
+    }
     static func main() {
         checkReducedMotion()
+        checkDelivery(bufferSize:1024)
+        checkDelivery(bufferSize:2400)
+        checkDisplayTiming()
         let analyzer = Spectrum(rate:24000)
         var frame = CurrentFrame()
         frame.state = .record

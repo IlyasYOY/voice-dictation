@@ -77,6 +77,11 @@ final class UICheck {
         }
         guard !levels.isEmpty else { throw Failure("Empty sample") }
         try FileManager.default.copyItem(at: source, to: file)
+        if CommandLine.arguments.last == "motion" {
+            // Model a tap delivering several analysis windows together every 100 ms.
+            let batches = stride(from:0.0,to:Double(levels.count),by:2400.0/1024).map { levels[Int($0)] }
+            return .sample(batches,ProcessInfo.processInfo.systemUptime,0.1)
+        }
         return .sample(levels,ProcessInfo.processInfo.systemUptime,1024/rate)
     }
 
@@ -597,6 +602,12 @@ final class UICheck {
             return (Data(#"{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"A rainbow is a meteorological phenomenon."}]}]}"#.utf8),200)
         }
         guard let mark = app.dot.homeMark else { throw Failure("No live dictation control") }
+        var draws: [(time:Double,volume:Double,home:Bool)] = []
+        app.dot.mark.onDraw = { frame in
+            guard frame.state == .record else { return }
+            draws.append((ProcessInfo.processInfo.systemUptime,frame.volume,app.home.isVisible))
+        }
+        defer { app.dot.mark.onDraw = nil }
         var phases = Set<Phase>()
         var frameNumber = 0
         let start = ContinuousClock.now
@@ -607,6 +618,8 @@ final class UICheck {
                 try require(app.register(key) == noErr,"Motion shortcut")
                 try await hold(app)
             }
+            if index == 100 { app.home.orderOut(nil) }
+            if index == 150 { app.home.makeKeyAndOrderFront(nil) }
             if index == 210 { try await release(app) }
             if index == 80 || index == 232 || index == 270 {
                 try capture(app.home,"home-\(index)")
@@ -620,6 +633,20 @@ final class UICheck {
             frameNumber += 1
         }
         try require(phases.isSuperset(of:[.idle,.record,.recognize,.edit,.copyReady]),"All motion phases")
+        for home in [false,true] {
+            let samples = draws.filter { $0.home == home }
+            try require(samples.count > 10,"Missing floating panel draws, home visible=\(home)")
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                try require(samples.contains { $0.volume > 0.05 },"No reaction on floating panel")
+            }
+            let gaps = zip(draws,draws.dropFirst()).compactMap { a,b in
+                a.home == home && b.home == home ? b.time-a.time : nil
+            }
+            print("PASS panel home=\(home) draws=\(samples.count) maxGapMs=\(Int((gaps.max() ?? 0)*1000))")
+        }
+        for i in 1..<(draws.count-1) where draws[i].volume == 0 {
+            try require(draws[i-1].volume == 0 || draws[i+1].volume == 0,"Single silent frame")
+        }
         print("PASS frames=\(frameNumber), real synthetic PCM, mocked cloud and edit")
     }
 

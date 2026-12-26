@@ -39,7 +39,7 @@ final class DotPanel: NSObject {
     private(set) var hintAvailable = false
     private(set) var frame = CurrentFrame()
     weak var homeMark:CurrentView?
-    private let mark = CurrentView()
+    let mark = CurrentView()
     private var lastTime = ProcessInfo.processInfo.systemUptime
     private weak var app:DictationApp?
     private var defaults: UserDefaults?
@@ -149,12 +149,14 @@ final class DotPanel: NSObject {
         }
     }
     private func tick() {
+        guard panel.isVisible || homeMark?.window?.isVisible == true else { return }
+        // Read the clock after the snapshot so a concurrent publication cannot
+        // look like a future measurement and silence one frame.
+        let levels = app?.recording?.levels() ?? VoiceLevels()
         let now = ProcessInfo.processInfo.systemUptime
         let dt = now-lastTime
         lastTime = now
-        guard panel.isVisible || homeMark?.window?.isVisible == true else { return }
-        let levels = app?.recording?.levels(now) ?? VoiceLevels()
-        frame.advance(dt:dt,now:now,levels:levels,reduced:NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        frame.advanceDisplay(dt:dt,now:now,levels:levels,reduced:NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         homeMark?.needsDisplay = true
         mark.needsDisplay = true
     }

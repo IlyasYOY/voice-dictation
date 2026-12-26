@@ -564,8 +564,9 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
                     let elapsed = Int(max(0,-entry.date.timeIntervalSinceNow))
                     if elapsed != self.elapsedSeconds { self.elapsedSeconds = elapsed }
                     if case .mic(let mic) = recording {
-                        if mic.writer.state.1 || !mic.running { self.retainInterrupted(); return }
-                        if mic.writer.state.2 || elapsed >= 1800 { self.stop(explicit:false); return }
+                        let state = mic.writer.state
+                        if state.failed || !mic.running { self.retainInterrupted(); return }
+                        if state.capped || elapsed >= 1800 { self.stop(explicit:false); return }
                     }
                 }
             }

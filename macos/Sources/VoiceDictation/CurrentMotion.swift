@@ -47,7 +47,12 @@ struct VoiceLevels {
 struct CurrentFrame {
     var state:Phase = .idle {
         didSet {
-            if state != oldValue { previous = colors; pigment = 0 }
+            if state != oldValue {
+                previous = colors
+                pigment = 0
+                spectrum = VoiceLevels()
+                freshness = 0
+            }
         }
     }
     private var colors = Phase.idle.colors
@@ -60,7 +65,26 @@ struct CurrentFrame {
     private var editTime = 0.0
     private var spectrum = VoiceLevels()
     private var freshness = 0.0
-    private var volume:Double { spectrum.volume*freshness }
+    var volume:Double { spectrum.volume*freshness }
+
+    // A single tap callback can deliver several FFT windows. Ease the visible
+    // values toward the latest one, keeping its original expiry time.
+    mutating func advanceDisplay(dt:Double,now:Double,levels:VoiceLevels,reduced:Bool) {
+        var next = levels
+        if state == .record && !reduced && levels.measured > 0 {
+            let amount = 1-exp(-min(0.064,max(0,dt))/0.045)
+            // Apply the stale fade only once while holding the same reading.
+            let scale = levels.measured == spectrum.measured ? 1 : freshness
+            let start = spectrum.volume*scale
+            next.volume = start+(levels.volume-start)*amount
+            for i in next.bands.indices {
+                let previous = spectrum.bands[i]*scale
+                next.bands[i] = previous+(levels.bands[i]-previous)*amount
+            }
+        }
+        advance(dt:dt,now:now,levels:next,reduced:reduced)
+    }
+
     mutating func advance(dt:Double,now:Double,levels:VoiceLevels,reduced:Bool) {
         if reduced {
             colors = state.colors
