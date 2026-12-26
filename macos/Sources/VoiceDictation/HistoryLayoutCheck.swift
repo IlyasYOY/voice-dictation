@@ -39,6 +39,8 @@ final class HistoryProbe {
         check.defaults.removePersistentDomain(forName:check.suite)
         try? FileManager.default.removeItem(at:check.output)
     }
+    // A split saved by an older version must not affect the fixed pane.
+    check.defaults.set(0.32,forKey:"dictationFraction")
     let app = DictationApp(check:check)
     app.dot.panel.alphaValue = 0
     app.dot.connect(app)
@@ -164,6 +166,20 @@ final class HistoryProbe {
     window.setContentSize(NSSize(width:460,height:480))
     settleLayout()
     precondition(measure("narrow again").field == narrow.field)
+
+    for width: CGFloat in [760, 1200, 759, 1000] {
+        window.setContentSize(NSSize(width:width,height:480))
+        settle()
+        guard let list = probe.card?.enclosingScrollView else { preconditionFailure("Missing history list") }
+        let frame = list.convert(list.bounds,to:host)
+        let expected: CGFloat = width >= 760 ? 380 : width
+        precondition(frame.width == expected && frame.maxX == width, "History at \(width): \(frame)")
+        if width >= 760 {
+            let edge = NSPoint(x:frame.minX,y:host.bounds.midY)
+            precondition(host.hitTest(edge)?.accessibilityRole() != .splitter, "Draggable divider")
+        }
+    }
+    print("PASS fixed 380 pt history pane and compact tabs")
 
     // The card follows the selected version. The native menu always follows the saved result.
     probe.version?.wrappedValue = 0
