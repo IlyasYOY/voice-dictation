@@ -1,5 +1,7 @@
 name: Compare CI toolchains
 on:
+  push:
+    branches: [codex/ci-macos-xcode-26-3]
   workflow_dispatch:
     inputs:
       platform:
@@ -17,7 +19,7 @@ concurrency:
 
 jobs:
   mac:
-    if: inputs.platform == 'macos'
+    if: github.event_name == 'push' || inputs.platform == 'macos'
     strategy:
       fail-fast: false
       matrix:
@@ -39,6 +41,7 @@ jobs:
           set -euo pipefail
           test "$(uname -m)" = arm64
           test -d "$DEVELOPER_DIR"
+          echo "Image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
           sw_vers
           xcodebuild -version | tee "$RUNNER_TEMP/xcode.txt"
           grep -Fx 'Xcode 26.3' "$RUNNER_TEMP/xcode.txt"
@@ -48,13 +51,18 @@ jobs:
           xcrun swift --version
           java -version
           kotlinc -version
-      - name: Run the real Mac suites with a disposable identity
+      - name: Run CI and macOS policy tests
         run: |
           set -euo pipefail
           python3 -m unittest discover -s .github/scripts/tests
           python3 -m unittest discover -s macos/tests
-          bash macos/tests/check_signing_fixture.sh
-          bash macos/check.sh
+      - name: Verify disposable signing and DMG
+        run: bash macos/tests/check_signing_fixture.sh
+      - name: Build and test macOS and verify ZIP
+        run: bash macos/check.sh
+      - name: Verify minimum OS version
+        run: |
+          set -euo pipefail
           ditto -x -k macos/.build/Voice-Dictation-macOS-arm64.zip "$RUNNER_TEMP/unpacked"
           xcrun vtool -show-build "$RUNNER_TEMP/unpacked/Voice Dictation.app/Contents/MacOS/VoiceDictation" |
             grep -E 'minos 14\.0(\.0)?$'
