@@ -10,11 +10,20 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-${{ github.workflow }}-${{ github.ref }}
+  group: android-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  classify:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci-scope.yml
+
   check:
+    needs: classify
+    if: always()
+    env:
+      SCOPE: ${{ needs.classify.outputs.android }}
     name: Build, lint and unit tests
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -22,6 +31,14 @@ jobs:
       run:
         working-directory: android
     steps:
+      - name: Require an explicit scope and full checks outside PRs
+        working-directory: .
+        env:
+          CLASSIFIED: ${{ needs.classify.result }}
+        run: |
+          set -eu
+          test "$CLASSIFIED" = success
+          [[ "$SCOPE" == full || ( "$SCOPE" == portable && "$GITHUB_EVENT_NAME" == pull_request ) ]]
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -35,13 +52,25 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Run portable release and workflow tests
+        if: env.SCOPE == 'portable'
+        run: |
+          set -eu
+          # shellcheck disable=SC1091
+          source scripts/android-env.sh
+          command -v keytool
+          command -v shasum
+          python3 -m unittest discover -s scripts/tests
       - name: Set up Gradle cache
+        if: env.SCOPE == 'full'
         uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947 # v4.4.3
-      - name: Check preinstalled Android SDK
-        run: ./scripts/doctor.sh
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' || github.event_name != 'push' }}
       - name: Build, lint, JVM tests and compile UI tests
+        if: env.SCOPE == 'full'
         run: ./scripts/check.sh
       - name: Verify unsigned APK source revision and notices
+        if: env.SCOPE == 'full'
         run: |
           (cd .. && bash release/assemble-android.sh)
           python3 - <<'PY'

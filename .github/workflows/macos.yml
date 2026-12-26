@@ -9,13 +9,22 @@ on:
 permissions: {}
 
 concurrency:
-  group: macos-${{ github.workflow }}-${{ github.ref }}
+  group: macos-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  classify:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci-scope.yml
+
   check:
+    needs: classify
+    if: always()
+    env:
+      SCOPE: ${{ needs.classify.outputs.macos }}
     name: macOS build and tests
-    runs-on: macos-26
+    runs-on: ${{ github.event_name == 'pull_request' && needs.classify.outputs.macos == 'portable' && 'ubuntu-24.04' || 'macos-26' }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -23,6 +32,14 @@ jobs:
       sha: ${{ steps.source.outputs.sha }}
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
+      - name: Require an explicit scope and full checks outside PRs
+        working-directory: .
+        env:
+          CLASSIFIED: ${{ needs.classify.result }}
+        run: |
+          set -eu
+          test "$CLASSIFIED" = success
+          [[ "$SCOPE" == full || ( "$SCOPE" == portable && "$GITHUB_EVENT_NAME" == pull_request ) ]]
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.sha }}
@@ -36,20 +53,28 @@ jobs:
           sha="$(git rev-parse HEAD)"
           test "$sha" = "$EXPECTED"
           printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+      - name: Test CI policy and signing archive validation
+        run: |
+          set -eu
+          command -v jq
+          python3 -m unittest discover -s .github/scripts/tests
+          python3 -m unittest discover -s macos/tests
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        if: env.SCOPE == 'full'
         with:
           distribution: temurin
           java-version: '17'
       - name: Check toolchain
+        if: env.SCOPE == 'full'
         run: |
           test "$(uname -m)" = arm64
           swift --version
           kotlinc -version
-      - name: Test signing archive validation
-        run: python3 -m unittest discover -s macos/tests
       - name: Smoke-test the signer with a disposable key
+        if: env.SCOPE == 'full'
         run: bash macos/tests/check_signing_fixture.sh
       - name: Build, compare Kotlin and Swift geometry, test audio and verify ZIP
+        if: env.SCOPE == 'full'
         run: bash macos/check.sh
       - name: Upload ad hoc signed development build
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -62,11 +87,48 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  release-needed:
+    name: Check for an unpublished macOS version
+    if: >-
+      github.repository_id == '1438924211' && github.repository_owner_id == '18665585' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      needed: ${{ steps.plan.outputs.needed }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_ENABLED: ${{ vars.MACOS_SIGNING_ENABLED }}
+          PROTECTED: ${{ github.ref_protected }}
+          OWNER: ${{ github.actor_id == github.repository_owner_id && github.triggering_actor == github.repository_owner }}
+        run: |
+          set -eu
+          {
+            echo "Release eligibility for $GITHUB_SHA"
+            echo
+            echo "[Inspect this attempt]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT). If a job fails to acquire a runner, only the owner should retry the full run after checking main."
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$PROTECTED" = true
+          python3 -I .github/scripts/macos_release_needed.py >> "$GITHUB_OUTPUT"
+
   sign:
     name: Sign macOS archive
-    needs: check
+    needs: [check, release-needed]
     if: >-
       always() && !cancelled() && needs.check.result == 'success' &&
+      needs.release-needed.result == 'success' && needs.release-needed.outputs.needed == 'true' &&
+      github.ref_protected && github.actor_id == github.repository_owner_id &&
+      github.triggering_actor == github.repository_owner &&
       vars.MACOS_SIGNING_ENABLED == 'true' &&
       github.repository == 'IlyasYOY/voice-dictation' && github.ref == 'refs/heads/main' &&
       github.event_name == 'push'
@@ -126,6 +188,17 @@ jobs:
           printf '%s  %s\n' "$digest" signing-input/outer.zip | /usr/bin/shasum -a 256 -c -
           python3 macos/unpack-signing-artifact.py --unwrap signing-input/outer.zip signing-input/Voice-Dictation-macOS-arm64.zip
           rm -f signing-input/outer.zip signing-input/meta.json
+      - name: Recheck the protected main tip and release before importing the key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' macos/Info.plist)"
+          python3 macos/prepare-release.py version macos/Info.plist "$version"
+          existing="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+            --jq ".[] | select(.tag_name == \"macos-v$version\") | .id")"
+          test -z "$existing"
       - name: Sign only the validated bundle using an ephemeral keychain
         env:
           MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}

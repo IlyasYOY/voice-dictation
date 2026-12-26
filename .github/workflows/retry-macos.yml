@@ -1,0 +1,36 @@
+name: Retry unassigned macOS PR build
+on:
+  workflow_run:
+    workflows: [macOS checks]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    if: >-
+      github.repository_id == '1438924211' && github.repository_owner_id == '18665585' &&
+      github.run_attempt == 1 && github.event.workflow_run.workflow_id == 452021273 &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.run_attempt == 1 && github.event.workflow_run.conclusion == 'failure'
+    concurrency:
+      group: retry-macos-pr-${{ github.event.workflow_run.id }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      contents: read
+      actions: write
+      checks: read
+      pull-requests: read
+    steps:
+      - name: Read trusted controller at this workflow's default-branch commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONTROLLER: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/IlyasYOY/voice-dictation/contents/.github/scripts/retry_macos.py?ref=$CONTROLLER" \
+            > "$RUNNER_TEMP/retry.py"
+          python3 -I "$RUNNER_TEMP/retry.py"
