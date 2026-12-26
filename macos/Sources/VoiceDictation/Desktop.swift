@@ -240,15 +240,13 @@ struct Home: View {
             .frame(width:36).help(tr("Настройки","Settings")).accessibilityLabel(tr("Настройки","Settings"))
     }
     private func detailHeader(_ detail: DictationApp.Detail) -> some View {
-        HStack {
+        ZStack {
             Button { app.showDetail(nil) } label: { Image(systemName:"chevron.backward") }
                 .frame(width:36).keyboardShortcut("[",modifiers:.command)
                 .help(tr("Назад","Back")).accessibilityLabel(tr("Назад","Back"))
-            Spacer()
+                .frame(maxWidth:.infinity,alignment:.leading)
             Text(detail == .statistics ? tr("Статистика","Statistics") : tr("Настройки","Settings"))
                 .font(.headline).accessibilityAddTraits(.isHeader)
-            Spacer()
-            if detail == .statistics { preferencesButton } else { statisticsButton }
         }.padding(16)
     }
     private var stopHint: String {

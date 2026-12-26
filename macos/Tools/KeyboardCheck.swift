@@ -186,12 +186,17 @@ if CommandLine.arguments.last == "--panel" {
     exit(0)
 }
 let homeLabels = ["Начать диктовку","Настройки","Статистика"]
-let found = homeLabels.filter {button($0) != nil}
-print("Exposed button labels",found)
+func homeControlsVisible() -> Bool {
+    button("Назад") == nil && homeLabels.allSatisfy { button($0) != nil }
+}
+waitFor("Home controls") { homeControlsVisible() }
 guard let home = windows().first(where:{attr($0,kAXTitleAttribute) as? String == "Voice Dictation"}) else {fail("Home")}
-func inlinePage(_ name:String) -> Bool {
+func inlinePage(_ name:String,showsDictation:Bool = true) -> Bool {
     let visible = windows()
-    guard visible.count == 1,CFEqual(visible[0],home),button("Назад") != nil,button("Начать диктовку") != nil else { return false }
+    let dictationVisible = button("Начать диктовку") != nil
+    guard visible.count == 1,CFEqual(visible[0],home),
+          button("Назад") != nil,dictationVisible == showsDictation,
+          button("Настройки") == nil,button("Статистика") == nil else { return false }
     return elements(home).contains { el in
         let role = attr(el,kAXRoleAttribute) as? String
         return (role == "AXHeading" || role == kAXStaticTextRole) &&
@@ -199,9 +204,11 @@ func inlinePage(_ name:String) -> Bool {
     }
 }
 press(button("Статистика"))
-waitFor("Inline statistics") { inlinePage("Статистика") }
+waitFor("Statistics with Back only") { inlinePage("Статистика") }
+press(button("Назад"))
+waitFor("Back from statistics") { homeControlsVisible() }
 press(button("Настройки"))
-waitFor("Inline settings") { inlinePage("Настройки") }
+waitFor("Settings with Back only") { inlinePage("Настройки") }
 let switchToToggle = "Переключить на нажатие"
 let switchToHold = "Переключить на удержание"
 waitFor("Switch to toggle available") { button(switchToToggle) != nil }
@@ -211,12 +218,24 @@ press(button(switchToHold))
 waitFor("Hold selected") { button(switchToToggle) != nil }
 print("PASS switch the same shortcut to toggle and back from Settings")
 press(button("Назад"))
-waitFor("Button back") { button("Назад") == nil && button("Настройки") != nil }
+waitFor("Back from settings") { homeControlsVisible() }
 command(kVK_ANSI_Comma)
 waitFor("Settings via Command-Comma") { inlinePage("Настройки") }
 command(kVK_ANSI_LeftBracket)
-waitFor("Command-[ back") { button("Назад") == nil && button("Статистика") != nil }
+waitFor("Command-[ back") { homeControlsVisible() }
 print("PASS one main window, statistics, settings, Back, Command-Comma, Command-[")
+// In the compact layout, the detail replaces the selected Dictation tab.
+var compactSize = CGSize(width:375,height:520)
+guard let size = AXValueCreate(.cgSize,&compactSize),
+      AXUIElementSetAttributeValue(home,kAXSizeAttribute as CFString,size) == .success else { fail("Resize home") }
+waitFor("Compact Dictation tab") { (frame(home)?.width ?? .infinity) < 760 && homeControlsVisible() }
+for name in ["Статистика","Настройки"] {
+    press(button(name))
+    waitFor("Compact "+name) { inlinePage(name,showsDictation:false) }
+    press(button("Назад"))
+    waitFor("Return to Dictation") { homeControlsVisible() }
+}
+print("PASS compact statistics and settings return to Dictation")
 command(kVK_ANSI_W)
 waitFor("Close main window") { !has("Voice Dictation") && !app.isTerminated }
 print("PASS Command-W")
@@ -227,5 +246,3 @@ command(kVK_ANSI_Q)
 waitFor("Quit") { app.isTerminated }
 UserDefaults.standard.removePersistentDomain(forName:"io.github.ilyasyoy.voicedictation.check."+id.uuidString)
 print("PASS Command-Q")
-guard found.count == homeLabels.count else {fail("Incomplete home labels")}
-print("PASS accessibility names of home controls")
