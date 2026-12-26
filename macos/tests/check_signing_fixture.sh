@@ -34,12 +34,22 @@ keyUsage=critical,digitalSignature
 extendedKeyUsage=critical,codeSigning
 EOF
 /usr/bin/openssl req -new -x509 -sha256 -days 2 -nodes -newkey rsa:2048 -config "$d/openssl.cnf" -keyout "$d/key.pem" -out "$d/cert.pem" 2>/dev/null
-export MACOS_SIGNING_P12_PASSWORD=$(/usr/bin/openssl rand -hex 32)
+export MACOS_SIGNING_P12_PASSWORD MACOS_SIGNING_P12 MACOS_SIGNING_LEAF_SHA1
+MACOS_SIGNING_P12_PASSWORD=$(/usr/bin/openssl rand -hex 32)
 /usr/bin/openssl pkcs12 -export -inkey "$d/key.pem" -in "$d/cert.pem" -out "$d/input.p12" -passout env:MACOS_SIGNING_P12_PASSWORD
-export MACOS_SIGNING_P12=$(/usr/bin/base64 < "$d/input.p12" | /usr/bin/tr -d '\n')
-export MACOS_SIGNING_LEAF_SHA1=$(/usr/bin/openssl x509 -in "$d/cert.pem" -noout -fingerprint -sha1 | /usr/bin/sed 's/^.*=//;s/://g')
+MACOS_SIGNING_P12=$(/usr/bin/base64 < "$d/input.p12" | /usr/bin/tr -d '\n')
+MACOS_SIGNING_LEAF_SHA1=$(/usr/bin/openssl x509 -in "$d/cert.pem" -noout -fingerprint -sha1 | /usr/bin/sed 's/^.*=//;s/://g')
 export RUNNER_TEMP="$d"
+# Exercise cleanup after the disposable key was imported but verification failed.
+if MACOS_SIGNING_LEAF_SHA1=0000000000000000000000000000000000000000 \
+    /bin/bash "$controller/macos/sign-ci.sh" "$d/input.zip" "$d/rejected.zip"; then
+  echo "Accepted a mismatched identity" >&2
+  exit 1
+fi
+test ! -e "$d/rejected.zip"
+test -z "$(find "$d" -name 'voice-macos-sign.*' -print)"
 /bin/bash "$controller/macos/sign-ci.sh" "$d/input.zip" "$d/output.zip"
+test -z "$(find "$d" -name 'voice-macos-sign.*' -print)"
 /usr/bin/ditto -x -k "$d/output.zip" "$d/out"
 /usr/bin/codesign --verify --strict -R="identifier = \"io.github.ilyasyoy.voicedictation.mac\" and certificate leaf = H\"$MACOS_SIGNING_LEAF_SHA1\"" "$d/out/Voice Dictation.app"
 echo "PASS synthetic macOS signing with the expected leaf and no app launch"

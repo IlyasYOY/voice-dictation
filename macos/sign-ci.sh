@@ -16,18 +16,22 @@ keychain="$tmp/signer.keychain-db"
 search_state="$tmp/search-list.json"
 search_tool="$script_dir/temporary-signing-search-list.py"
 cleanup() {
-  if [[ -f "$search_state" ]]; then
-    if ! python3 "$search_tool" restore "$search_state"; then
-      echo "Could not restore runner keychain search list" >&2
-      /usr/bin/security delete-keychain "$keychain" >/dev/null 2>&1 || true
-      /bin/rm -rf -- "$tmp"
-      exit 1
-    fi
+  local result=$?
+  trap - EXIT
+  if [[ -f "$search_state" ]] && ! python3 "$search_tool" restore "$search_state"; then
+    echo "Could not restore runner keychain search list" >&2
+    result=1
   fi
-  /usr/bin/security delete-keychain "$keychain" >/dev/null 2>&1 || true
+  if [[ -e "$keychain" ]] && ! /usr/bin/security delete-keychain "$keychain" >/dev/null 2>&1; then
+    echo "Could not delete temporary signing keychain" >&2
+    result=1
+  fi
   /bin/rm -rf -- "$tmp"
+  [[ ! -e "$tmp" ]] || exit 1
+  exit "$result"
 }
 trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 python3 "$script_dir/unpack-signing-artifact.py" "$archive" "$tmp/unpacked"
 app="$tmp/unpacked/Voice Dictation.app"
 bundle='io.github.ilyasyoy.voicedictation.mac'

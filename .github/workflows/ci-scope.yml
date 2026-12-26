@@ -1,0 +1,39 @@
+name: Determine PR scope
+on:
+  workflow_call:
+    outputs:
+      android:
+        value: ${{ jobs.scope.outputs.android }}
+      macos:
+        value: ${{ jobs.scope.outputs.macos }}
+
+permissions:
+  contents: read
+
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      android: ${{ steps.route.outputs.android }}
+      macos: ${{ steps.route.outputs.macos }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: route
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # The first PR introducing this script always runs both suites.
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
+             git cat-file -e "$BASE:.github/scripts/ci_scope.py" 2>/dev/null; then
+            git show "$BASE:.github/scripts/ci_scope.py" > "$RUNNER_TEMP/scope.py"
+            python3 -I "$RUNNER_TEMP/scope.py" >> "$GITHUB_OUTPUT"
+          else
+            printf 'android=full\nmacos=full\n' >> "$GITHUB_OUTPUT"
+          fi

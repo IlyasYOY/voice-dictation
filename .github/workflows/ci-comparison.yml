@@ -1,0 +1,90 @@
+name: Compare CI toolchains
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Run one comparison on this revision without distribution
+        type: choice
+        required: true
+        options: [macos, android-cold, android-warm]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manual-ci-comparison
+  cancel-in-progress: false
+
+jobs:
+  mac:
+    if: inputs.platform == 'macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [macos-15, macos-26]
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check the same compiler and SDK on both hosts
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test -d "$DEVELOPER_DIR"
+          sw_vers
+          xcodebuild -version | tee "$RUNNER_TEMP/xcode.txt"
+          grep -Fx 'Xcode 26.3' "$RUNNER_TEMP/xcode.txt"
+          grep -Fx 'Build version 17C529' "$RUNNER_TEMP/xcode.txt"
+          xcrun --sdk macosx --show-sdk-path
+          test "$(xcrun --sdk macosx --show-sdk-version)" = 26.2
+          xcrun swift --version
+          java -version
+          kotlinc -version
+      - name: Run the real Mac suites with a disposable identity
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s .github/scripts/tests
+          python3 -m unittest discover -s macos/tests
+          bash macos/tests/check_signing_fixture.sh
+          bash macos/check.sh
+          ditto -x -k macos/.build/Voice-Dictation-macOS-arm64.zip "$RUNNER_TEMP/unpacked"
+          xcrun vtool -show-build "$RUNNER_TEMP/unpacked/Voice Dictation.app/Contents/MacOS/VoiceDictation" |
+            grep -E 'minos 14\.0(\.0)?$'
+
+  android:
+    if: inputs.platform == 'android-cold' || inputs.platform == 'android-warm'
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [separate, combined]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Verify Gradle wrapper
+        working-directory: android
+        run: echo '81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar' | sha256sum --check --strict
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947 # v4.4.3
+        with:
+          cache-disabled: ${{ inputs.platform == 'android-cold' }}
+          cache-read-only: ${{ inputs.platform == 'android-warm' }}
+      - name: Run all Gradle tasks and verify unsigned APK metadata
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          git checkout --detach "$GITHUB_SHA"
+          bash .github/scripts/android_ci.sh "$MODE"
