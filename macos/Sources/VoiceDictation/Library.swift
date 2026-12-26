@@ -101,6 +101,20 @@ private final class VersionSelection: ObservableObject {
     @Published var index: Int?
 }
 
+extension Entry {
+    var statusTitle: String? {
+        switch status {
+        case "interrupted": return tr("Прервано","Interrupted")
+        case "failed": return tr("Ошибка распознавания","Transcription failed")
+        case "editFailed": return tr("Ошибка обработки","Editing failed")
+        case "unchanged": return tr("Правки не нужны","No edits needed")
+        case "cancelled": return tr("Отменено","Cancelled")
+        case "working","editing": return tr("Обработка…","Editing…")
+        default: return nil
+        }
+    }
+}
+
 struct HistoryCard: View {
     @StateObject private var selection = VersionSelection()
     @Environment(\.colorScheme) var colors
@@ -159,17 +173,6 @@ struct HistoryCard: View {
         Divider()
         Button(tr("Удалить…","Delete…"),role:.destructive,action:delete)
     }
-    var status: String? {
-        switch entry.status {
-        case "interrupted": return tr("Прервано","Interrupted")
-        case "failed": return tr("Ошибка распознавания","Transcription failed")
-        case "editFailed": return tr("Ошибка обработки","Editing failed")
-        case "unchanged": return tr("Правки не нужны","No edits needed")
-        case "cancelled": return tr("Отменено","Cancelled")
-        case "working","editing": return tr("Обработка…","Editing…")
-        default: return nil
-        }
-    }
     var body: some View {
         VStack(alignment:.leading,spacing:10) {
             HStack {
@@ -194,7 +197,7 @@ struct HistoryCard: View {
                         .disabled(busy).accessibilityLabel(tr("Распознать","Transcribe"))
                 }
             }
-            if let status { Text(status).foregroundStyle(.secondary) }
+            if let status = entry.statusTitle { Text(status).foregroundStyle(.secondary) }
             if expanded,let original = entry.text {
                 Divider()
                 let current = selection.index ?? (entry.manual != nil ? 2 : entry.processed != nil ? 1 : 0)

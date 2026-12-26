@@ -13,10 +13,22 @@ private final class RecordingLight: NSView {
     }
 }
 
-private final class QuickHost: NSHostingView<QuickSettings> {
+enum QuickSection: String, CaseIterable {
+    case history, settings, statistics
+
+    var title: String {
+        switch self {
+        case .history: return tr("История","History")
+        case .settings: return tr("Настройки","Settings")
+        case .statistics: return tr("Статистика","Statistics")
+        }
+    }
+}
+
+private final class QuickHost: NSHostingView<QuickContent> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    // SwiftUI invalidates its ideal size when the Luna row or a setup link changes.
+    // Switching sections or changing the available settings invalidates the ideal size.
     // Resize after layout, keeping the panel attached to the status item.
     override func invalidateIntrinsicContentSize() {
         super.invalidateIntrinsicContentSize()
@@ -40,6 +52,13 @@ final class QuickPanel: NSObject {
     private var outsideMonitor: Any?
     var enabled: Bool { app?.defaults.bool(forKey:"showMenuIcon") == true }
     var indicatingRecording: Bool { item != nil && !light.isHidden }
+    var section: QuickSection {
+        get { QuickSection(rawValue:app?.defaults.string(forKey:"quickSection") ?? "") ?? .history }
+        set {
+            app?.defaults.set(newValue.rawValue,forKey:"quickSection")
+            app?.objectWillChange.send()
+        }
+    }
 
     func connect(_ app: DictationApp) {
         self.app = app
@@ -103,7 +122,7 @@ final class QuickPanel: NSObject {
         guard let app, let button = item?.button, let window = button.window else { return }
         let anchor = window.convertToScreen(button.convert(button.bounds,to:nil))
         guard let screen = NSScreen.screens.first(where:{ $0.frame.contains(NSPoint(x:anchor.midX,y:anchor.midY)) }) ?? window.screen else { return }
-        let settings = QuickSettings(app:app,anchor:anchor,visible:screen.visibleFrame)
+        let content = QuickContent(app:app,anchor:anchor,visible:screen.visibleFrame)
         if panel == nil {
             let bar = FloatingBar(contentRect:.zero,styleMask:[.nonactivatingPanel,.borderless],backing:.buffered,defer:false)
             bar.isOpaque = false
@@ -114,7 +133,7 @@ final class QuickPanel: NSObject {
             bar.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary,.ignoresCycle]
             panel = bar
         }
-        let host = QuickHost(rootView:settings)
+        let host = QuickHost(rootView:content)
         host.sizingOptions = [.intrinsicContentSize]
         panel?.contentView = host
         host.fitPanel()
@@ -183,7 +202,7 @@ private struct PanelSwitch: ToggleStyle {
     }
 }
 
-private struct QuickSettings: View {
+private struct QuickContent: View {
     @ObservedObject var app: DictationApp
     let anchor: NSRect
     let visible: NSRect
@@ -244,30 +263,101 @@ private struct QuickSettings: View {
                         .accessibilityLabel(tr("Отменить диктовку","Cancel dictation")).accessibilityIdentifier("quick-cancel")
                 }
             }.padding(.bottom,12)
-            Divider()
-            VStack(alignment:.leading,spacing:spacing) {
-                Toggle(tr("Только на Mac","On this Mac only"),isOn:app.offlineBinding)
-                    .accessibilityIdentifier("quick-offline").disabled(!app.canChangeRecognition)
-                if !app.useCloud && !LocalSpeech.installed {
-                    Button(tr("Загрузить Parakeet в настройках…","Get Parakeet in Settings…"),action:app.openPreferences)
-                        .buttonStyle(.link)
-                } else if !app.hasKey && !app.offline {
-                    Button(tr("Добавить ключ OpenAI…","Add OpenAI key…"),action:app.openPreferences)
-                        .buttonStyle(.link)
-                }
-                Divider()
-                EditingControls(app:app).disabled(!app.useCloud || !app.canChangeRecognition)
-                Divider()
-                Toggle(tr("Закрепить панель диктовки","Pin dictation panel"),isOn:Binding(get:{app.dot.pinned},set:app.pin))
-                    .accessibilityIdentifier("quick-pin")
-            }.toggleStyle(PanelSwitch()).controlSize(.small).font(.body).padding(.vertical,spacing).padding(.horizontal,2)
-            Divider()
-            VStack(spacing:2) {
-                command("gearshape",tr("Настройки…","Settings…"),"⌘,",action:app.openPreferences)
-                command("power",tr("Завершить","Quit"),"⌘Q") { NSApp.terminate(nil) }
-            }.padding(.top,8)
+            sections
+            switch app.quick.section {
+            case .history:
+                history(spacing:spacing)
+                link(tr("Вся история","Full history"),action:app.openHistory)
+            case .settings:
+                settings(spacing:spacing)
+                link(tr("Все настройки…","All settings…"),shortcut:"⌘,",action:app.openPreferences)
+            case .statistics:
+                QuickStatistics(rows:app.history?.rows ?? [],spacing:spacing)
+                link(tr("Вся статистика","Full statistics"),action:app.statistics)
+            }
+            Divider().padding(.vertical,8)
+            command("power",tr("Завершить","Quit"),"⌘Q") { NSApp.terminate(nil) }
         }
         .padding(16)
+    }
+    private var sections: some View {
+        let selection = app.quick.section
+        let highlight = colors == .dark ? Color.white.opacity(0.19) : Color(nsColor:.controlBackgroundColor)
+        return HStack(spacing:2) {
+            ForEach(QuickSection.allCases,id:\.self) { section in
+                let selected = selection == section
+                Button { app.quick.section = section } label: {
+                    Text(section.title).font(.callout).fontWeight(selected ? .semibold : .regular)
+                        .frame(maxWidth:.infinity,minHeight:25)
+                        .background(selected ? highlight : .clear,in:RoundedRectangle(cornerRadius:6))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("quick-section-" + section.rawValue)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }.padding(3).background(Color.primary.opacity(0.08),in:RoundedRectangle(cornerRadius:9))
+    }
+    private func history(spacing:CGFloat) -> some View {
+        let rows = (app.history?.rows ?? []).prefix(3)
+        return VStack(alignment:.leading,spacing:spacing/2) {
+            if rows.isEmpty {
+                Text(app.history == nil ? tr("История недоступна","History unavailable") : tr("Пока нет записей","No recordings yet"))
+                    .foregroundStyle(.secondary).accessibilityIdentifier("quick-empty")
+            }
+            ForEach(rows) { entry in
+                let time = entry.date.formatted(date:.omitted,time:.shortened)
+                let text = entry.result ?? ""
+                let preview = String(text.drop(while: { $0.isWhitespace }).prefix(160).prefix(while: { !$0.isNewline }))
+                HStack(spacing:8) {
+                    VStack(alignment:.leading,spacing:2) {
+                        Text(time).font(.caption).foregroundStyle(.secondary)
+                        if preview.isEmpty {
+                            Text(entry.statusTitle ?? tr("Аудио без текста","Audio without text")).foregroundStyle(.secondary)
+                        } else {
+                            Text(verbatim:preview).lineLimit(1)
+                        }
+                    }.frame(maxWidth:.infinity,alignment:.leading)
+                    if !preview.isEmpty {
+                        let copy = tr("Скопировать текст","Copy text")
+                        Button { app.copy(text,showCheck:true) } label: {
+                            Image(systemName:"doc.on.doc").frame(width:26,height:28).contentShape(Rectangle())
+                        }.buttonStyle(.plain).foregroundStyle(accent).help(copy)
+                            .accessibilityLabel(copy + " · " + time)
+                            .accessibilityIdentifier("quick-copy-" + entry.id.uuidString)
+                    }
+                }
+                Divider()
+            }
+        }.padding(.vertical,spacing).padding(.horizontal,2)
+    }
+    private func settings(spacing:CGFloat) -> some View {
+        VStack(alignment:.leading,spacing:spacing) {
+            Toggle(tr("Только на Mac","On this Mac only"),isOn:app.offlineBinding)
+                .accessibilityIdentifier("quick-offline").disabled(!app.canChangeRecognition)
+            if !app.useCloud && !LocalSpeech.installed {
+                Button(tr("Загрузить Parakeet в настройках…","Get Parakeet in Settings…"),action:app.openPreferences)
+                    .buttonStyle(.link)
+            } else if !app.hasKey && !app.offline {
+                Button(tr("Добавить ключ OpenAI…","Add OpenAI key…"),action:app.openPreferences)
+                    .buttonStyle(.link)
+            }
+            Divider()
+            EditingControls(app:app).disabled(!app.useCloud || !app.canChangeRecognition)
+            Divider()
+            Toggle(tr("Закрепить панель диктовки","Pin dictation panel"),isOn:Binding(get:{app.dot.pinned},set:app.pin))
+                .accessibilityIdentifier("quick-pin")
+        }.toggleStyle(PanelSwitch()).controlSize(.small).font(.body).padding(.vertical,spacing).padding(.horizontal,2)
+    }
+    private func link(_ title:String, shortcut:String? = nil, action:@escaping () -> Void) -> some View {
+        Button(action:action) {
+            HStack {
+                Text(title)
+                Spacer()
+                if let shortcut { Text(shortcut).foregroundStyle(.secondary) }
+                else { Image(systemName:"arrow.up.right").font(.caption) }
+            }.frame(height:24).contentShape(Rectangle())
+        }.buttonStyle(.plain).foregroundStyle(accent).padding(.horizontal,2)
     }
     private func command(_ image:String,_ title:String,_ shortcut:String = "",action:@escaping () -> Void) -> some View {
         Button(action:action) {
@@ -278,5 +368,29 @@ private struct QuickSettings: View {
                 Text(shortcut).foregroundStyle(.secondary)
             }.frame(height:26).contentShape(Rectangle())
         }.buttonStyle(.plain)
+    }
+}
+
+private struct QuickStatistics: View {
+    let rows: [Entry]
+    let spacing: CGFloat
+    var body: some View {
+        let stats = Statistics(rows)
+        VStack(alignment:.leading,spacing:spacing) {
+            Text(tr("Последние 100 записей","Latest 100 recordings")).font(.caption).foregroundStyle(.secondary)
+                .accessibilityIdentifier("quick-summary")
+            metric(tr("Всего","Saved"),stats.count)
+            metric(tr("Распознано","Transcribed"),stats.recognized)
+            metric(tr("Обработано","Edited"),stats.edited)
+            Divider()
+            metric(tr("Слов в оригиналах","Original words"),stats.total)
+        }.monospacedDigit().padding(.vertical,spacing).padding(.horizontal,2)
+    }
+    private func metric(_ label:String,_ value:Int) -> some View {
+        HStack {
+            Text(label)
+            Spacer()
+            Text(value.formatted()).fontWeight(.semibold)
+        }.accessibilityElement(children:.combine)
     }
 }
