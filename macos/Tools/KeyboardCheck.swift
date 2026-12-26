@@ -89,11 +89,14 @@ if ["--quick","--quick-mouse"].contains(CommandLine.arguments.last ?? "") {
     let testMouse = CommandLine.arguments.last == "--quick-mouse"
     if testMouse { command(kVK_ANSI_Comma) }
     click("show-quick-panel")
+    func statusItem() -> AXUIElement? {
+        guard let extras = attr(root,"AXExtrasMenuBar"), CFGetTypeID(extras) == AXUIElementGetTypeID() else { return nil }
+        return elements(extras as! AXUIElement).first { attr($0,kAXRoleAttribute) as? String == "AXMenuBarItem" }
+    }
     if testMouse {
         func logoClick() {
-            guard front(), let extras = attr(root,"AXExtrasMenuBar"), CFGetTypeID(extras) == AXUIElementGetTypeID(),
-                  let logo = elements(extras as! AXUIElement).first(where:{attr($0,kAXRoleAttribute) as? String == "AXMenuBarItem"}),
-                  let rect = frame(logo),rect.width > 0, rect.height > 0 else { fail("Test logo unavailable") }
+            guard front(), let logo = statusItem(), let rect = frame(logo),
+                  rect.width > 0, rect.height > 0 else { fail("Test logo unavailable") }
             let point = CGPoint(x:rect.midX,y:rect.midY)
             waitFor("Pointer does not hit test logo",steps:12) {
                 var hit:AXUIElement?
@@ -124,13 +127,36 @@ if ["--quick","--quick-mouse"].contains(CommandLine.arguments.last ?? "") {
                 if settings.count != 1 {fail("Settings must have one entry")}
             }
         }
+        func openFromHeader() {
+            press(statusItem())
+            waitFor("Header") { control("quick-open") != nil }
+            guard let logo = control("quick-open").flatMap(frame),
+                  let record = control("quick-record").flatMap(frame),logo.maxY <= record.minY else {
+                fail("Open button must be in the header")
+            }
+            click("quick-open")
+            waitFor("Open must dismiss the panel and restore one main window") {
+                let main = windows().filter { attr($0,kAXTitleAttribute) as? String == "Voice Dictation" }
+                return front() && control("quick-record") == nil && main.count == 1 &&
+                    attr(main[0],kAXFocusedAttribute) as? Bool == true
+            }
+        }
+        openFromHeader()
+        guard let main = windows().first(where:{ attr($0,kAXTitleAttribute) as? String == "Voice Dictation" }),
+              AXUIElementSetAttributeValue(main,kAXMinimizedAttribute as CFString,kCFBooleanTrue) == .success
+        else { fail("Minimize main window") }
+        waitFor("Minimized") { attr(main,kAXMinimizedAttribute) as? Bool == true }
+        openFromHeader()
+        command(kVK_ANSI_W)
+        waitFor("Closed") { !has("Voice Dictation") }
+        openFromHeader()
+        print("PASS header opens visible, minimized and closed main window")
         command(kVK_ANSI_Q)
         waitFor("Termination") {app.isTerminated}
         print("PASS mouse toggle and single Settings entry")
         exit(0)
     }
-    if let extras = attr(root,"AXExtrasMenuBar"), CFGetTypeID(extras) == AXUIElementGetTypeID(),
-       let item = elements(extras as! AXUIElement).first(where:{attr($0,kAXRoleAttribute) as? String == "AXMenuBarItem"}),
+    if let item = statusItem(),
        AXUIElementPerformAction(item,kAXPressAction as CFString) == .success {
         print("PASS status AXPress")
     } else {
@@ -139,6 +165,20 @@ if ["--quick","--quick-mouse"].contains(CommandLine.arguments.last ?? "") {
     }
     waitFor("Panel",steps:80) { marker("started") }
     for id in ["edit-enabled","edit-decide","edit-fast"] { click(id) }
+    guard let row = control("edit-model").flatMap(frame),
+          let pin = control("quick-pin").flatMap(frame),
+          let panel = windows().compactMap(frame).first(where:{ $0.width == 328 }),
+          panel.contains(row),panel.contains(pin) else { fail("Quick controls outside panel") }
+    for delta:Int32 in [-80,80] {
+        guard front(),let event = CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,
+                                         wheel1:delta,wheel2:0,wheel3:0) else { fail("Scroll event") }
+        event.location = CGPoint(x:panel.midX,y:row.midY)
+        event.postToPid(pid)
+        RunLoop.current.run(until:Date().addingTimeInterval(0.15))
+        guard control("edit-model").flatMap(frame) == row,control("quick-pin").flatMap(frame) == pin
+        else { fail("Quick settings moved on scroll") }
+    }
+    print("PASS quick controls stay in place")
     for model in ["gpt-4.1-mini","gpt-6-luna"] {
         guard let picker = control("edit-model") else {fail("No model picker")}
         press(picker)
@@ -149,6 +189,10 @@ if ["--quick","--quick-mouse"].contains(CommandLine.arguments.last ?? "") {
         waitFor("Model selection") { control("edit-model").flatMap{attr($0,kAXValueAttribute) as? String} == model }
         print("PASS model",model)
         RunLoop.current.run(until: Date().addingTimeInterval(0.55))
+        guard let resized = windows().compactMap(frame).first(where:{ $0.width == 328 }),
+              resized.minY == panel.minY,control("edit-model").flatMap(frame)?.midY == row.midY,
+              model == "gpt-6-luna" ? resized == panel : resized.height < panel.height
+        else { fail("Quick panel must fit its rows and stay anchored") }
     }
     for id in ["quick-offline","quick-pin","quick-record"] { click(id) }
     guard let toggle = control("quick-offline"),attr(toggle,kAXEnabledAttribute) as? Bool == false else {fail("Offline must be locked")}

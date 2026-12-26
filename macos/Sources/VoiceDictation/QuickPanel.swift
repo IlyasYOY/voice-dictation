@@ -15,6 +15,20 @@ private final class RecordingLight: NSView {
 
 private final class QuickHost: NSHostingView<QuickSettings> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    // SwiftUI invalidates its ideal size when the Luna row or a setup link changes.
+    // Resize after layout, keeping the panel attached to the status item.
+    override func invalidateIntrinsicContentSize() {
+        super.invalidateIntrinsicContentSize()
+        guard window?.isVisible == true else { return }
+        DispatchQueue.main.async { [weak self] in self?.fitPanel() }
+    }
+
+    func fitPanel() {
+        guard let window else { return }
+        let frame = QuickPanel.frame(anchor:rootView.anchor,visible:rootView.visible,height:intrinsicContentSize.height)
+        if window.frame != frame { window.setFrame(frame,display:true) }
+    }
 }
 
 final class QuickPanel: NSObject {
@@ -78,9 +92,9 @@ final class QuickPanel: NSObject {
         item = nil
         panel = nil
     }
-    static func frame(anchor:NSRect,visible:NSRect) -> NSRect {
+    static func frame(anchor:NSRect,visible:NSRect,height:CGFloat) -> NSRect {
         let width = min(328,visible.width-16)
-        let height = min(451,visible.height-16)
+        let height = min(ceil(height),visible.height-16)
         let x = min(max(anchor.midX-width/2,visible.minX+8),visible.maxX-width-8)
         return NSRect(x:x.rounded(),y:max(visible.minY+8,min(anchor.minY,visible.maxY)-height-5),width:width,height:height)
     }
@@ -89,21 +103,21 @@ final class QuickPanel: NSObject {
         guard let app, let button = item?.button, let window = button.window else { return }
         let anchor = window.convertToScreen(button.convert(button.bounds,to:nil))
         guard let screen = NSScreen.screens.first(where:{ $0.frame.contains(NSPoint(x:anchor.midX,y:anchor.midY)) }) ?? window.screen else { return }
-        let frame = Self.frame(anchor:anchor,visible:screen.visibleFrame)
+        let settings = QuickSettings(app:app,anchor:anchor,visible:screen.visibleFrame)
         if panel == nil {
-            let bar = FloatingBar(contentRect:frame,styleMask:[.nonactivatingPanel,.borderless],backing:.buffered,defer:false)
+            let bar = FloatingBar(contentRect:.zero,styleMask:[.nonactivatingPanel,.borderless],backing:.buffered,defer:false)
             bar.isOpaque = false
             bar.backgroundColor = .clear
             bar.hasShadow = true
             bar.hidesOnDeactivate = false
             bar.level = .floating
             bar.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary,.ignoresCycle]
-            let host = QuickHost(rootView:QuickSettings(app:app))
-            host.sizingOptions = []
-            bar.contentView = host
             panel = bar
         }
-        panel?.setFrame(frame,display:true)
+        let host = QuickHost(rootView:settings)
+        host.sizingOptions = [.intrinsicContentSize]
+        panel?.contentView = host
+        host.fitPanel()
         panel?.orderFrontRegardless()
         button.highlight(true)
         let clicks:NSEvent.EventTypeMask = [.leftMouseDown,.rightMouseDown,.otherMouseDown]
@@ -151,7 +165,7 @@ struct EditingControls: View {
                     if !app.choices.contains(app.editOptions.model) {
                         Text(app.editOptions.model+tr(" · нет в списке"," · unavailable")).tag(app.editOptions.model)
                     }
-                }.labelsHidden().frame(maxWidth:175).accessibilityIdentifier("edit-model")
+                }.labelsHidden().frame(maxWidth:175,alignment:.trailing).accessibilityIdentifier("edit-model")
             }
             if app.editOptions.model == "gpt-6-luna" {
                 Toggle(tr("Быстрый режим Luna · дороже","Luna fast mode · higher cost"),isOn:app.editBinding(\.fast))
@@ -171,6 +185,8 @@ private struct PanelSwitch: ToggleStyle {
 
 private struct QuickSettings: View {
     @ObservedObject var app: DictationApp
+    let anchor: NSRect
+    let visible: NSRect
     @Environment(\.colorScheme) var colors
     private var recording: Bool { app.recording != nil }
     private var busy: Bool { app.active != nil && !recording }
@@ -181,9 +197,27 @@ private struct QuickSettings: View {
         return app.useCloud ? "OpenAI · gpt-transcribe" : LocalSpeech.installed ? "Parakeet Ultra" : tr("Нужна модель Parakeet","Parakeet required")
     }
     var body: some View {
+        ViewThatFits(in:.vertical) {
+            content(spacing:12)
+            content(spacing:5)
+            ScrollView { content(spacing:5) }
+        }
+        .frame(width:min(328,visible.width-16))
+        .tint(accent)
+        .environment(\.controlActiveState,.key)
+        .background(colors == .dark ? Color(red:0.14,green:0.12,blue:0.18) : Color(red:0.985,green:0.978,blue:1))
+        .clipShape(RoundedRectangle(cornerRadius:18,style:.continuous))
+        .overlay(RoundedRectangle(cornerRadius:18).strokeBorder(Color.primary.opacity(0.13)))
+    }
+    private func content(spacing:CGFloat) -> some View {
         VStack(spacing:0) {
             HStack(spacing:10) {
-                Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:36,height:36)
+                let openTitle = tr("Открыть Voice Dictation","Open Voice Dictation")
+                Button(action:app.openMain) {
+                    Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:36,height:36)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).help(openTitle)
+                    .accessibilityLabel(openTitle).accessibilityIdentifier("quick-open")
                 VStack(alignment:.leading,spacing:2) {
                     Text("Voice Dictation").font(.headline)
                     Text(source).font(.caption).foregroundStyle(.secondary)
@@ -211,37 +245,29 @@ private struct QuickSettings: View {
                 }
             }.padding(.bottom,12)
             Divider()
-            ScrollView {
-                VStack(alignment:.leading,spacing:12) {
-                    Toggle(tr("Только на Mac","On this Mac only"),isOn:app.offlineBinding)
-                        .accessibilityIdentifier("quick-offline").disabled(!app.canChangeRecognition)
-                    if !app.useCloud && !LocalSpeech.installed {
-                        Button(tr("Загрузить Parakeet в настройках…","Get Parakeet in Settings…"),action:app.openPreferences)
-                            .buttonStyle(.link)
-                    } else if !app.hasKey && !app.offline {
-                        Button(tr("Добавить ключ OpenAI…","Add OpenAI key…"),action:app.openPreferences)
-                            .buttonStyle(.link)
-                    }
-                    Divider()
-                    EditingControls(app:app).disabled(!app.useCloud || !app.canChangeRecognition)
-                    Divider()
-                    Toggle(tr("Закрепить панель диктовки","Pin dictation panel"),isOn:Binding(get:{app.dot.pinned},set:app.pin))
-                        .accessibilityIdentifier("quick-pin")
-                }.toggleStyle(PanelSwitch()).controlSize(.small).padding(.vertical,14).padding(.horizontal,2)
-            }
+            VStack(alignment:.leading,spacing:spacing) {
+                Toggle(tr("Только на Mac","On this Mac only"),isOn:app.offlineBinding)
+                    .accessibilityIdentifier("quick-offline").disabled(!app.canChangeRecognition)
+                if !app.useCloud && !LocalSpeech.installed {
+                    Button(tr("Загрузить Parakeet в настройках…","Get Parakeet in Settings…"),action:app.openPreferences)
+                        .buttonStyle(.link)
+                } else if !app.hasKey && !app.offline {
+                    Button(tr("Добавить ключ OpenAI…","Add OpenAI key…"),action:app.openPreferences)
+                        .buttonStyle(.link)
+                }
+                Divider()
+                EditingControls(app:app).disabled(!app.useCloud || !app.canChangeRecognition)
+                Divider()
+                Toggle(tr("Закрепить панель диктовки","Pin dictation panel"),isOn:Binding(get:{app.dot.pinned},set:app.pin))
+                    .accessibilityIdentifier("quick-pin")
+            }.toggleStyle(PanelSwitch()).controlSize(.small).font(.body).padding(.vertical,spacing).padding(.horizontal,2)
             Divider()
             VStack(spacing:2) {
-                command("macwindow",tr("Открыть Voice Dictation","Open Voice Dictation"),action:app.openMain)
                 command("gearshape",tr("Настройки…","Settings…"),"⌘,",action:app.openPreferences)
                 command("power",tr("Завершить","Quit"),"⌘Q") { NSApp.terminate(nil) }
             }.padding(.top,8)
         }
-        .padding(16).frame(maxWidth:.infinity,maxHeight:.infinity)
-        .tint(accent)
-        .environment(\.controlActiveState,.key)
-        .background(colors == .dark ? Color(red:0.14,green:0.12,blue:0.18) : Color(red:0.985,green:0.978,blue:1))
-        .clipShape(RoundedRectangle(cornerRadius:18,style:.continuous))
-        .overlay(RoundedRectangle(cornerRadius:18).strokeBorder(Color.primary.opacity(0.13)))
+        .padding(16)
     }
     private func command(_ image:String,_ title:String,_ shortcut:String = "",action:@escaping () -> Void) -> some View {
         Button(action:action) {
