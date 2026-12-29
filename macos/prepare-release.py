@@ -183,7 +183,7 @@ def render_cask(version, digest):
 
   url "https://github.com/{REPOSITORY}/releases/download/macos-v#{{version}}/{DMG}"
   name "Voice Dictation"
-  desc "Local and cloud voice dictation for macOS"
+  desc "Local and cloud voice dictation"
   homepage "https://github.com/{REPOSITORY}"
 
   livecheck do
