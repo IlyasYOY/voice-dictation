@@ -220,6 +220,7 @@ struct Home: View {
             }.onChange(of:wide ? app.secondary : app.pane) { _,section in if section != 1 { app.playback.stop() } }
         }.background(colors == .dark ? Color(red:28/255,green:25/255,blue:34/255) : Color(red:252/255,green:249/255,blue:1))
          .tint(colors == .dark ? Color(red:0.80,green:0.72,blue:0.95) : Color(red:120/255,green:86/255,blue:177/255))
+         .sheet(isPresented:$app.showingInsertionHelp) { InsertionHelp(app:app) }
     }
     private var statisticsButton: some View {
         Button(action:app.statistics) { Image(systemName:"chart.bar") }
@@ -281,9 +282,10 @@ struct Home: View {
                         }
                     }
                 }
-                if !AXIsProcessTrusted() {
-                    Button(tr("Разрешить автовставку…","Enable automatic insertion…"),action:app.accessibility)
-                        .buttonStyle(.link)
+                if app.insertionGuide == .perApp || !AXIsProcessTrusted() {
+                    Button(app.insertionGuide.buttonTitle,action:app.showInsertionHelp)
+                        .buttonStyle(.link).help(app.insertionGuide.path)
+                        .accessibilityIdentifier("insertion-help-home")
                 }
                 Text(app.message.isEmpty ? (app.useCloud ? "OpenAI · gpt-transcribe" : tr("Parakeet Ultra  ·  На этом Mac","Parakeet Ultra  ·  On this Mac")) : app.message).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center).padding(.horizontal)
@@ -521,6 +523,7 @@ struct Preferences: View {
             Form {
                 if app.firstLaunch {
                     Text(tr("Добро пожаловать в Voice Dictation","Welcome to Voice Dictation")).font(.headline)
+                    insertionAccess
                 }
                 Section(tr("Строка меню","Menu bar")) {
                     Toggle(tr("Показывать Voice Dictation в строке меню","Show Voice Dictation in the menu bar"),
@@ -539,6 +542,7 @@ struct Preferences: View {
                             "Hold the first shortcut while speaking. Press the second once to start and again to stop."))
                         .foregroundStyle(.secondary)
                 }.disabled(app.active != nil)
+                if !app.firstLaunch { insertionAccess }
                 CloudPreferences(app:app)
                 Section(tr("Диктовка","Dictation")) {
                     Toggle(tr("Закрепить панель диктовки","Keep the dictation panel visible"),isOn:Binding(get:{app.dot.pinned},set:app.pin))
@@ -580,12 +584,11 @@ struct Preferences: View {
                     }.disabled(app.active != nil || app.requestingMic).accessibilityIdentifier("insertion-method")
                     if app.insertionMode != .direct {
                         Text(app.insertionMode == .automatic
-                            ? tr("В ChatGPT и Chrome используется ⌘V. В остальных редакторах — универсальный доступ.","Uses ⌘V in ChatGPT and Chrome and Accessibility elsewhere.")
+                            ? tr("В ChatGPT, Codex, Chrome и Rex используется ⌘V. В других редакторах приложение сначала пробует прямую вставку.","Uses ⌘V in ChatGPT, Codex, Chrome and Rex. Tries direct insertion first in other editors.")
                             : tr("В поддерживаемых редакторах используется ⌘V.","Uses ⌘V in supported editors."))
                         Text(tr("После ⌘V буфер восстанавливается. Текст может попасть в историю буфера или синхронизацию.","The clipboard is restored after ⌘V. Clipboard managers or sync may retain text.")).foregroundStyle(.secondary)
                     }
-                    Button(AXIsProcessTrusted() ? tr("Вставка разрешена","Access granted") : tr("Настроить универсальный доступ…","Set up Accessibility…"),action:app.accessibility)
-                    Text(tr("Без доступа текст останется в истории. Скопируй его оттуда, когда понадобится.","Without access, copy your text from history.")).foregroundStyle(.secondary)
+                    Button(app.insertionGuide.buttonTitle,action:app.showInsertionHelp).help(app.insertionGuide.path)
                     Toggle(tr("Заменять выделенный текст диктовкой","Replace selected text with dictation"),isOn:Binding(
                         get:{app.defaults.bool(forKey:"replaceSelection")},set:{
                             app.defaults.set($0,forKey:"replaceSelection")
@@ -608,6 +611,16 @@ struct Preferences: View {
                     Button(tr("Готово","Done"),action:app.finishIntro).keyboardShortcut(.defaultAction)
                 }.padding()
             }
+        }
+    }
+
+    private var insertionAccess: some View {
+        Section(tr("Автовставка","Automatic insertion")) {
+            Text(app.insertionGuide.path).fixedSize(horizontal:false,vertical:true)
+            Button(app.insertionGuide.buttonTitle,action:app.showInsertionHelp)
+                .help(app.insertionGuide.path).accessibilityIdentifier("insertion-help-settings")
+            Text(tr("Без доступа текст можно скопировать из истории.","You can always copy text from History without this access."))
+                .foregroundStyle(.secondary)
         }
     }
 }

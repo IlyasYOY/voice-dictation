@@ -8,7 +8,7 @@ enum InsertionMode: String, CaseIterable {
         switch self {
         case .automatic: return tr("Автоматически","Automatic")
         case .paste: return tr("Через ⌘V","Using ⌘V")
-        case .direct: return tr("Через универсальный доступ","Using Accessibility")
+        case .direct: return tr("Напрямую без буфера","Direct without clipboard")
         }
     }
 

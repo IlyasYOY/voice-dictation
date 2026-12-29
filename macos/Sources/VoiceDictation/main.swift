@@ -57,6 +57,8 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
     @Published var editing: String?
     @Published var problem = ""
     var firstLaunch = false
+    @Published var showingInsertionHelp = false
+    var insertionGuide: InsertionGuide { check?.insertionGuide ?? .current }
     let dot = DotPanel()
     let quick = QuickPanel()
     let defaults: UserDefaults
@@ -311,7 +313,9 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
         word.state = defaults.bool(forKey: "inlineWord") ? .on : .off
         word.isEnabled = active == nil
         menu.addItem(word)
-        menu.addItem(item(AXIsProcessTrusted() ? tr("Вставка в редакторы разрешена","Editor access granted") : tr("Разрешить вставку в редакторы…","Allow editor insertion…"), #selector(accessibility)))
+        let insertion = item(insertionGuide.buttonTitle, #selector(showInsertionHelp))
+        insertion.toolTip = insertionGuide.path
+        menu.addItem(insertion)
         menu.addItem(.separator())
         menu.addItem(item(tr("Статистика","Statistics"),#selector(statistics)))
         actions = menu
@@ -383,21 +387,10 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
             shortcutCapture = capture
         }
     }
-    @objc func accessibility() {
-        if AXIsProcessTrusted() { flash(tr("Вставка разрешена","Access granted")); return }
-        let alert = NSAlert()
-        alert.messageText = tr("Вставка в редакторы","Editor insertion")
-        alert.informativeText = tr("«Универсальный доступ» позволяет проверить положение курсора и вставить текст. Без разрешения останутся запись, история и кнопка «Скопировать».","Accessibility lets Voice Dictation check the cursor and insert text. Recording, history and Copy work without access.")
-        alert.addButton(withTitle: tr("Продолжить","Continue"))
-        alert.addButton(withTitle: tr("Показать в Finder","Show in Finder"))
-        alert.addButton(withTitle: tr("Отмена","Cancel"))
-        let choice = alert.runModal()
-        if choice == .alertSecondButtonReturn {
-            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
-            return
-        }
-        guard choice == .alertFirstButtonReturn else { return }
-        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+    @objc func showInsertionHelp() {
+        cancelShortcutCapture()
+        openMain()
+        showingInsertionHelp = true
     }
     @objc func downloadModel() {
         guard setup == nil, active == nil else { return }
@@ -694,6 +687,7 @@ if CommandLine.arguments.dropFirst().first == "--check-access" {
         precondition(Preferences.appVersion?.isEmpty == false, "Missing version in Settings")
     }
     try MainActor.assumeIsolated {
+        UICheck.checkInsertionGuide()
         try checkHistoryLayout()
         try UICheck.checkEditSettings()
     }
