@@ -19,6 +19,8 @@ final class UICheck {
     var transport: Cloud.Transport?
     var sample = "en"
     var denied = false
+    var insertionGuide: InsertionGuide?
+    var openedGuide: InsertionGuide?
     var insertion: (() -> Insertion?)?
     var previewSample: (() -> Bool)?
     var previewFixture: (() -> Bool)?
@@ -32,7 +34,7 @@ final class UICheck {
         let args = CommandLine.arguments
         guard args.contains("--exercise-ui") else { return nil }
         guard args.count == 6, args[1] == "--exercise-ui", let id = UUID(uuidString: args[4]),
-              ["start", "restart", "textedit", "desktop", "desktop-toggle", "motion", "quick", "quick-restart", "chrome", "shortcuts"].contains(args[5]) else { throw Failure("Invalid check parameters") }
+              ["start", "restart", "textedit", "desktop", "desktop-toggle", "motion", "quick", "quick-restart", "chrome", "shortcuts", "insertion-help"].contains(args[5]) else { throw Failure("Invalid check parameters") }
         return try UICheck(fixtures: URL(fileURLWithPath: args[2]), output: URL(fileURLWithPath: args[3]),
                            id: id, restart: ["restart","quick-restart"].contains(args[5]))
     }
@@ -47,6 +49,22 @@ final class UICheck {
             try FileManager.default.createDirectory(at: self.output, withIntermediateDirectories: false)
         } else if !FileManager.default.fileExists(atPath: self.output.path) { throw Failure("Missing check") }
     }
+    static func checkInsertionGuide() {
+        for (major, minor, expected) in [(14,0,InsertionGuide.accessibility), (27,2,.accessibility), (27,3,.perApp), (28,0,.perApp)] {
+            let version = OperatingSystemVersion(majorVersion:major,minorVersion:minor,patchVersion:1)
+            precondition(InsertionGuide.forVersion(version) == expected)
+        }
+        let previous = Language.russian
+        defer { Language.russian = previous }
+        for russian in [true,false] {
+            Language.russian = russian
+            precondition(InsertionGuide.accessibility.path.hasSuffix(tr("Универсальный доступ","Accessibility")))
+            precondition(InsertionGuide.perApp.path.hasSuffix(tr("Обход защиты системы и приложений","System & App Protection Override")))
+            precondition(InsertionGuide.perApp.steps.last?.contains("Choose Apps") == true)
+        }
+        print("PASS insertion help before and since macOS 27.3, RU and EN")
+    }
+
     @MainActor static func checkEditSettings() throws {
         let tmp = FileManager.default.temporaryDirectory
         let check = try UICheck(fixtures:tmp,output:tmp,id:UUID(),restart:false)
@@ -208,7 +226,11 @@ final class UICheck {
             try await Task.sleep(for: .milliseconds(450))
             print("AX=\(AXIsProcessTrusted()) post=\(CGPreflightPostEventAccess()) local=\(LocalSpeech.installed)")
             guard let history = app.history else { throw Failure("History") }
-            if CommandLine.arguments.last == "shortcuts" {
+            if CommandLine.arguments.last == "insertion-help" {
+                defer { defaults.removePersistentDomain(forName:suite) }
+                try await exerciseInsertionHelp(app)
+                print("PASS insertion help UI")
+            } else if CommandLine.arguments.last == "shortcuts" {
                 defer { defaults.removePersistentDomain(forName:suite) }
                 try await exerciseInlineShortcuts(app)
                 print("PASS inline shortcuts")
@@ -939,6 +961,44 @@ final class UICheck {
         try require(app.active == nil,"Menu cancellation with Esc bound")
         try menu(app,"Удержание · Esc…")
         print("PASS hold Esc and menu cancellation")
+    }
+
+    @MainActor private func exerciseInsertionHelp(_ app: DictationApp) async throws {
+        // Walk only our own NSWindow. No system-wide AX client or synthesized global input.
+        func press(_ identifier:String, in element:AnyObject) -> Bool {
+            if element.accessibilityIdentifier?() == identifier { return element.accessibilityPerformPress?() == true }
+            for child in element.accessibilityChildren?() ?? [] {
+                if press(identifier,in:child as AnyObject) { return true }
+            }
+            return false
+        }
+        try require(app.firstLaunch && app.detail == .preferences, "Onboarding")
+        let home = app.home!
+        home.setContentSize(NSSize(width:930,height:620))
+        for (guide, russian, name) in [(InsertionGuide.perApp,true,"ru"),(.perApp,false,"en"),(.accessibility,true,"legacy")] {
+            home.appearance = NSAppearance(named:russian ? .darkAqua : .aqua)
+            insertionGuide = guide
+            Language.russian = russian
+            app.rebuildMenu()
+            try await screenshot(app,"insertion-" + name)
+            openedGuide = nil
+            if guide == .accessibility {
+                try menu(app,guide.buttonTitle)
+            } else {
+                let id = russian ? "insertion-help-settings" : "insertion-help-home"
+                try require(press(id,in:home), "Press " + id)
+            }
+            try await Task.sleep(for:.milliseconds(500))
+            guard let sheet = home.attachedSheet else { throw Failure("Missing insertion help sheet") }
+            try capture(sheet,"guide-" + name)
+            try require(openedGuide == nil && press("insertion-open-settings",in:sheet),"Settings button")
+            try await Task.sleep(for:.milliseconds(150))
+            try require(openedGuide == guide && app.active == nil, "Isolated settings action")
+            app.showingInsertionHelp = false
+            try await Task.sleep(for:.milliseconds(400))
+            try require(home.attachedSheet == nil, "Dismiss help")
+            if app.firstLaunch { app.finishIntro(); app.openPreferences() }
+        }
     }
 
     @MainActor private func exerciseInlineShortcuts(_ app: DictationApp) async throws {
