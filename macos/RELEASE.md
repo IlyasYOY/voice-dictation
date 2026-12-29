@@ -5,12 +5,22 @@ The macOS client has its own release line. Do not use an Android tag or replace 
 ## Publish a reviewed build (owner only)
 
 1. Update `CFBundleShortVersionString` in `macos/Info.plist` to the next stable three-part version, and increment `CFBundleVersion` (a positive integer). Review and merge the change through the usual protected main process.
-2. Wait for **macOS checks** on that exact main push. The build, stable local signing and disk-image jobs must all pass. Determine the run ID from its Actions URL. The main-only disk-image job checks the packaged version and build number against the checked-out source plist as well as the bundle ID, code signature and architecture.
+2. Wait for **macOS checks** on that exact main push. The Linux plan and required check, native build, stable local signing and disk-image jobs must all pass. Determine the run ID from its Actions URL. The main-only disk-image job checks the packaged version and build number against the checked-out source plist as well as the bundle ID, code signature and architecture.
 3. With the repository owner's account, dispatch **Publish macOS release** from main, specifying the version and successful main push run ID. This is the explicit approval to publish a public release. If main has advanced, wait for the checks on the new main SHA; the workflow refuses stale, PR, manually dispatched preview or unsigned runs.
 4. The publisher verifies the run, signed artifact ID, outer ZIP digest and inner DMG SHA-256. It creates a draft with the DMG and SHA256SUMS, verifies the uploaded asset digests, then publishes `macos-v<version>` with `latest=false`. It refuses to reuse an existing tag. Do not replace published assets, move tags, or reuse a version; if an incomplete draft remains after failure, inspect it before further publication.
 5. Verify the public release's tag points at the reviewed source and that both assets are accessible. The existing Android latest release must still be an Android `v*` tag.
 
 This workflow consumes the existing signed DMG, not a second build or signing operation. It uses no signing credentials and does not change the signing environments. Only the publication job can write repository contents. See [CI signing](CI-SIGNING.md). Builds are locally signed, **not Apple-notarized**; a clean Mac may reject them. No security bypass is supported.
+
+## Recover a pending version
+
+For a runner failure, retry the failed jobs while the push still matches main. If main moved, use the **macOS checks** push run for the new main SHA. A Mac or shared change automatically checks for an unpublished version again. If an Android-only or Cask push skipped native verification, the repository owner can select **Re-run all jobs** on that exact push. This repeats the release decision and prepares fresh artifacts for the new SHA if the version is still eligible. A manual **Run workflow** only verifies the client and can supply a development ZIP on main.
+
+The final Actions artifact name ends in `-<source SHA>-attempt-<run attempt>`. The publisher requires exactly one DMG artifact for the successful current attempt. Earlier attempts and legacy SHA-only artifacts cannot substitute for it. The intermediate ZIPs are still passed by immutable ID. The public DMG filename and Homebrew URL are unchanged.
+
+For an unpublished build made before this naming change, use the latest main push containing the new workflow and re-run all its jobs if necessary. Re-running a historical workflow still uses its old naming scheme. Published releases need no migration.
+
+Dispatch the publisher only with the successful push run ID for the current main SHA. If main advances during upload, the publisher stops before making the draft public. Inspect any draft before retrying. The publisher refuses existing tags and drafts.
 
 ## Homebrew Cask (after the first versioned release)
 

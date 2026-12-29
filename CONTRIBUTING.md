@@ -42,4 +42,12 @@ Screenshots should show the actual app with disposable synthetic content; label 
 
 Use a separate branch and explain what changed, why and how it was tested. Include migration/compatibility risks and any unrun checks. Keep commits attributable without publishing a personal email unless you intend it to be public; GitHub's noreply identity can be configured locally. Do not post private ChatGPT/Space links in repository discussions.
 
-Both clients build on each PR with read-only contents permission. PR and non-main manual checks do not upload installable APKs or Mac archives; review using test results, reports and agent-provided evidence. The required job names are `Build, lint and unit tests` and `macOS build and tests`. The separate fixture and debug endpoints are development tools, not release features. A separate [protected APK worker](docs/signed-releases.md) handles Android distribution. Never add keys or grant signing access to a PR build. For vulnerabilities, follow [SECURITY.md](SECURITY.md) instead of posting exploit details publicly.
+Both workflows start on every PR, merge group and main push. Each Linux planner reads the exact Git diff with read-only contents permission. A required job passes only if planning succeeded and the native job matched the plan.
+
+- Changes confined to `macos/` skip Android. Changes confined to `android/` skip the Mac build unless they touch `CurrentGeometry.kt` or `VoiceLevels.kt` in the Android audio package. The Mac geometry check compiles these files.
+- Linux checks the Homebrew Cask against its generator. A change confined to `Casks/voice-dictation.rb` needs neither native build.
+- Mixed changes, shared files including license notices, workflows, unknown paths and uncertain diffs run both clients. Manual dispatch always runs the selected client in full.
+
+Run `python3 -m unittest discover -s .github` to test routing and the required job scripts. Keep shared CI tools in `.github/`. The protected APK worker still treats root `scripts/` as an Android distribution input for older source layouts.
+
+PR and non-main manual checks do not upload installable APKs or Mac archives; review using test results, reports and agent-provided evidence. The required job names are `Build, lint and unit tests` and `macOS build and tests`. The separate fixture and debug endpoints are development tools, not release features. A separate [protected APK worker](docs/signed-releases.md) handles Android distribution. Never add keys or grant signing access to a PR build. For vulnerabilities, follow [SECURITY.md](SECURITY.md) instead of posting exploit details publicly.

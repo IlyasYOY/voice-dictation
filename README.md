@@ -26,7 +26,7 @@ brew tap ilyasyoy/voice-dictation https://github.com/IlyasYOY/voice-dictation.gi
 brew install --cask --require-sha ilyasyoy/voice-dictation/voice-dictation
 ```
 
-Build from source if a downloaded build cannot be run. The development ZIP remains available from a successful [macOS checks run on main](https://github.com/IlyasYOY/voice-dictation/actions/workflows/macos.yml?query=branch%3Amain).
+Build from source if a downloaded build cannot be run. For a development ZIP, run [macOS checks on main](https://github.com/IlyasYOY/voice-dictation/actions/workflows/macos.yml?query=branch%3Amain).
 
 For offline use, download the model in Settings and select **Offline** on Android or **Only on Mac** on macOS. A model download needs a connection. With cloud recognition enabled, audio and vocabulary can leave your device when you stop. Optional editing may incur additional API charges. See [Privacy](PRIVACY.md) before dictating sensitive material.
 
@@ -54,6 +54,6 @@ From the repository root, run the command for your platform.
 | [Android](android/README.md#build-and-contribute) | `bash android/scripts/check.sh` | JDK 17 or 21, Python 3, SDK 36, Build Tools 35.0.0 |
 | [macOS](macos/README.md) | `bash macos/check.sh` | Swift 6.2+, macOS SDK, JDK 17 and Kotlin compiler |
 
-Pull requests and manual branch checks build and test both clients without uploading installable builds. Android test and lint reports remain available. Only main runs upload the Android debug APK and macOS development ZIP; main pushes can produce signed releases. PR preview installers are not supported. No personal key, microphone or paid API request is needed. See [Contributing](CONTRIBUTING.md) for device tests and [APK releases](docs/signed-releases.md) for distribution.
+Pull requests build the affected clients. Shared changes run both builds. To check both clients manually, dispatch both workflows. Android builds upload test and lint reports. Only main builds upload the Android debug APK and macOS development ZIP. Main pushes can produce signed releases. PR preview installers are not supported. No personal key, microphone or paid API request is needed. See [Contributing](CONTRIBUTING.md) for device tests and [APK releases](docs/signed-releases.md) for distribution.
 
 [Architecture](docs/architecture.md) · [Client differences and Mac verification](macos/PARITY.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

@@ -41,6 +41,9 @@ if args[0] == "api":
                               {"name": "Voice-Dictation-macOS-arm64.dmg", "state": "uploaded", "digest": "sha256:" + digest},
                               {"name": "SHA256SUMS", "state": "uploaded", "digest": "sha256:" + os.environ["STUB_SUMS_SHA"]},
                           ]}))
+    elif path.endswith("/git/ref/heads/main"):
+        advanced = case == "stale" or (case == "interleaved" and (root / "created").exists())
+        print(json.dumps({"object": {"type": "commit", "sha": "a" * 40 if advanced else sha}}))
     elif "/git/ref/tags/" in path:
         print(json.dumps({"object": {"type": "commit", "sha": sha}}))
     else:
@@ -94,6 +97,15 @@ class PublishTest(unittest.TestCase):
         calls = [json.loads(line) for line in (self.root / "calls.jsonl").read_text().splitlines()]
         self.assertEqual(sum(c[:2] == ["release", "create"] for c in calls), 1)
         self.assertEqual(sum(c[:2] == ["release", "edit"] for c in calls), 1)
+
+    def test_main_advanced_before_draft(self):
+        self.assertNotEqual(self.invoke("stale").returncode, 0)
+        self.assertFalse((self.root / "created").exists())
+
+    def test_main_advanced_during_upload(self):
+        self.assertNotEqual(self.invoke("interleaved").returncode, 0)
+        self.assertTrue((self.root / "created").exists())
+        self.assertFalse((self.root / "published").exists())
 
     def test_refuse_existing_tag(self):
         self.assertNotEqual(self.invoke("existing-tag").returncode, 0)
