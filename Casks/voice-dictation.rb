@@ -4,7 +4,7 @@ cask "voice-dictation" do
 
   url "https://github.com/IlyasYOY/voice-dictation/releases/download/macos-v#{version}/Voice-Dictation-macOS-arm64.dmg"
   name "Voice Dictation"
-  desc "Local and cloud voice dictation for macOS"
+  desc "Local and cloud voice dictation"
   homepage "https://github.com/IlyasYOY/voice-dictation"
 
   livecheck do
