@@ -98,9 +98,11 @@ class ProvenanceTest(unittest.TestCase):
         self.run = dict(id=RUN, run_attempt=ATTEMPT, path=".github/workflows/macos.yml",
                         event="push", head_branch="main", head_sha=SHA, status="completed",
                         conclusion="success", repository=repo.copy(), head_repository=repo.copy())
-        self.jobs = {"jobs": [dict(name=name, run_id=RUN, head_sha=SHA, status="completed", conclusion="success")
+        self.jobs = {"jobs": [dict(name=name, run_id=RUN, run_attempt=ATTEMPT, head_sha=SHA,
+                                   status="completed", conclusion="success")
                              for name in release.CHECK_JOBS], "total_count": len(release.CHECK_JOBS)}
-        self.item = dict(id=ARTIFACT, name=release.ARTIFACT_PREFIX + SHA, expired=False, size_in_bytes=100,
+        self.item = dict(id=ARTIFACT, name=f"{release.ARTIFACT_PREFIX}{SHA}-attempt-{ATTEMPT}",
+                         expired=False, size_in_bytes=100,
                          digest="sha256:" + OUTER,
                          workflow_run=dict(id=RUN, head_sha=SHA, head_branch="main",
                                            repository_id=release.REPOSITORY_ID,
@@ -115,6 +117,30 @@ class ProvenanceTest(unittest.TestCase):
         self.assertEqual(set(re.findall(r"^    name: (.*)$", workflow, re.MULTILINE)), release.CHECK_JOBS)
         self.assertIn("macOS native verification", release.CHECK_JOBS)
         self.assertIn("macOS build and tests", release.CHECK_JOBS)
+        self.assertIn("name: " + release.ARTIFACT_PREFIX +
+                      "${{ needs.check.outputs.sha }}-attempt-${{ github.run_attempt }}", workflow)
+
+    def test_select_current_attempt_in_either_order(self):
+        for expired in (False, True):
+            previous = dict(self.item, id=ARTIFACT + 1, expired=expired, digest="sha256:" + "d" * 64,
+                            name=f"{release.ARTIFACT_PREFIX}{SHA}-attempt-1")
+            for items in ([previous, self.item], [self.item, previous]):
+                self.artifacts = {"total_count": 2, "artifacts": items}
+                self.assertEqual(self.select(), (ARTIFACT, OUTER))
+
+    def test_never_fall_back_to_old_or_legacy_dmg(self):
+        legacy = dict(self.item, id=100, name=release.ARTIFACT_PREFIX + SHA)
+        previous = dict(self.item, id=101, name=f"{release.ARTIFACT_PREFIX}{SHA}-attempt-1")
+        for items in ([legacy], [previous], [previous, dict(self.item, expired=True)],
+                      [legacy, previous], [self.item, dict(self.item, id=102, expired=True)]):
+            self.artifacts = {"total_count": len(items), "artifacts": items}
+            with self.assertRaises(ValueError):
+                self.select()
+
+    def test_reject_job_from_different_attempt(self):
+        self.jobs["jobs"][0]["run_attempt"] = 1
+        with self.assertRaises(ValueError):
+            self.select()
 
     def test_exact_successful_main(self):
         self.assertEqual(self.select(), (ARTIFACT, OUTER))

@@ -81,6 +81,7 @@ def candidate(info, sha):
 
 def select_artifact(run, jobs, artifacts, run_id, sha, attempt):
     require(re.fullmatch(r"[0-9a-f]{40}", sha), "invalid source SHA")
+    require(type(attempt) is int and attempt > 0, "invalid run attempt")
     require(run.get("id") == run_id and run.get("run_attempt") == attempt
             and run.get("path") == ".github/workflows/macos.yml"
             and run.get("event") == "push" and run.get("head_branch") == "main"
@@ -94,13 +95,16 @@ def select_artifact(run, jobs, artifacts, run_id, sha, attempt):
     for name in CHECK_JOBS:
         matches = [job for job in items if job.get("name") == name]
         require(len(matches) == 1 and matches[0].get("run_id") == run_id
+                and matches[0].get("run_attempt") == attempt
                 and matches[0].get("head_sha") == sha
                 and matches[0].get("status") == "completed" and matches[0].get("conclusion") == "success",
                 f"missing successful {name} job")
     entries = artifacts.get("artifacts", [])
     require(artifacts.get("total_count") == len(entries), "incomplete artifact listing")
-    matches = [item for item in entries if item.get("name") == ARTIFACT_PREFIX + sha]
-    require(len(matches) == 1, "expected exactly one signed DMG artifact")
+    # A full rerun can retain the previous attempt's artifacts, even after expiry.
+    expected = f"{ARTIFACT_PREFIX}{sha}-attempt-{attempt}"
+    matches = [item for item in entries if item.get("name") == expected]
+    require(len(matches) == 1, "expected exactly one signed DMG for the current attempt")
     item = matches[0]
     provenance = item.get("workflow_run", {})
     require(item.get("expired") is False and provenance.get("id") == run_id

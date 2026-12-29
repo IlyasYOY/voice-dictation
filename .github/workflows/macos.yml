@@ -257,7 +257,8 @@ jobs:
           (cd disk-image && /usr/bin/shasum -a 256 Voice-Dictation-macOS-arm64.dmg > SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: Voice-Dictation-macOS-arm64-local-signed-dmg-${{ needs.check.outputs.sha }}
+          # The publisher lists artifacts across all attempts of this run.
+          name: Voice-Dictation-macOS-arm64-local-signed-dmg-${{ needs.check.outputs.sha }}-attempt-${{ github.run_attempt }}
           path: disk-image/*
           if-no-files-found: error
           compression-level: 0

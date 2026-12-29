@@ -16,6 +16,10 @@ This workflow consumes the existing signed DMG, not a second build or signing op
 
 For a runner failure, retry the failed jobs while the push still matches main. If main moved, use the **macOS checks** push run for the new main SHA. A Mac or shared change automatically checks for an unpublished version again. If an Android-only or Cask push skipped native verification, the repository owner can select **Re-run all jobs** on that exact push. This repeats the release decision and prepares fresh artifacts for the new SHA if the version is still eligible. A manual **Run workflow** only verifies the client and can supply a development ZIP on main.
 
+The final Actions artifact name ends in `-<source SHA>-attempt-<run attempt>`. The publisher requires exactly one DMG artifact for the successful current attempt. Earlier attempts and legacy SHA-only artifacts cannot substitute for it. The intermediate ZIPs are still passed by immutable ID. The public DMG filename and Homebrew URL are unchanged.
+
+For an unpublished build made before this naming change, use the latest main push containing the new workflow and re-run all its jobs if necessary. Re-running a historical workflow still uses its old naming scheme. Published releases need no migration.
+
 Dispatch the publisher only with the successful push run ID for the current main SHA. If main advances during upload, the publisher stops before making the draft public. Inspect any draft before retrying. The publisher refuses existing tags and drafts.
 
 ## Homebrew Cask (after the first versioned release)
