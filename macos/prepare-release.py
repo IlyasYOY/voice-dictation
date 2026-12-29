@@ -4,11 +4,13 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import plistlib
 import re
 import shutil
 import stat
+import subprocess
 import zipfile
 
 REPOSITORY = "IlyasYOY/voice-dictation"
@@ -19,7 +21,8 @@ SUMS = "SHA256SUMS"
 ARTIFACT_PREFIX = "Voice-Dictation-macOS-arm64-local-signed-dmg-"
 MAX_DMG_BYTES = 128 * 1024 * 1024
 MAX_OUTER_BYTES = MAX_DMG_BYTES + 1024 * 1024
-CHECK_JOBS = {"macOS build and tests", "Sign macOS archive", "Package and verify macOS disk image"}
+CHECK_JOBS = {"Plan macOS checks", "macOS native verification", "macOS build and tests",
+              "Sign macOS archive", "Package and verify macOS disk image"}
 
 
 def require(condition, message):
@@ -42,6 +45,38 @@ def read_version(info, expected):
     build = plist.get("CFBundleVersion")
     require(isinstance(build, str) and re.fullmatch(r"[1-9][0-9]*", build), "expected a positive integer build number")
     return build
+
+
+def api(path, *options):
+    return json.loads(subprocess.check_output(["gh", "api", f"repos/{REPOSITORY}/{path}", *options]))
+
+
+def candidate(info, sha):
+    """Called only on the canonical public main push, including retries."""
+    require(re.fullmatch("[0-9a-f]{40}", sha) and
+            subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == sha,
+            "unexpected candidate checkout")
+    with info.open("rb") as source:
+        version = plistlib.load(source)["CFBundleShortVersionString"]
+    read_version(info, version)
+    target = tuple(map(int, version.split(".")))
+    # Android shares this repository and owns releases/latest. Block reuse of
+    # any Mac tag (even without a release) and conflicting visible drafts.
+    for path, field in (("tags", "name"), ("releases", "tag_name")):
+        pages = api(f"{path}?per_page=100", "--paginate", "--slurp")
+        require(isinstance(pages, list) and pages, "missing tag or release listing")
+        for page in pages:
+            require(isinstance(page, list), "invalid tag or release listing")
+            for item in page:
+                tag = item[field]
+                if tag.startswith("macos-v"):
+                    previous = valid_version(tag.removeprefix("macos-v"))
+                    if tuple(map(int, previous.split("."))) >= target:
+                        return None
+    main = api("git/ref/heads/main")["object"]
+    require(main["type"] == "commit" and re.fullmatch("[0-9a-f]{40}", main["sha"]),
+            "invalid main ref")
+    return version if main["sha"] == sha else None
 
 
 def select_artifact(run, jobs, artifacts, run_id, sha, attempt):
@@ -170,6 +205,8 @@ def load(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="mode", required=True)
+    pending = sub.add_parser("candidate")
+    pending.add_argument("--require-version")
     select = sub.add_parser("select")
     select.add_argument("run", type=Path)
     select.add_argument("jobs", type=Path)
@@ -193,7 +230,13 @@ def main():
     cask.add_argument("checksum", type=Path)
     args = parser.parse_args()
     try:
-        if args.mode == "select":
+        if args.mode == "candidate":
+            value = candidate(Path("macos/Info.plist"), os.environ["GITHUB_SHA"])
+            if args.require_version is not None:
+                require(value and value == args.require_version, "stale or unexpected macOS candidate")
+            if value:
+                print(value)
+        elif args.mode == "select":
             artifact_id, digest = select_artifact(load(args.run), load(args.jobs), load(args.artifacts),
                                                   args.run_id, args.sha, args.attempt)
             print(f"{artifact_id} {digest}")

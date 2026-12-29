@@ -4,17 +4,57 @@ on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: macos-${{ github.workflow }}-${{ github.ref }}
+  group: macos-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  route:
+    name: Plan macOS checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      plan: ${{ steps.candidate.outputs.version && 'release' || steps.paths.outputs.plan }}
+      version: ${{ steps.candidate.outputs.version }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: paths
+        run: python3 .github/ci.py macos
+      - name: Validate release tooling and the tracked Homebrew Cask
+        run: |
+          python3 -m unittest discover -s macos/tests
+          ruby -c Casks/voice-dictation.rb
+      # The owner can re-run all jobs on an intervening push to prepare its exact SHA.
+      - id: candidate
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          github.event.after == github.sha && github.event.repository.private == false &&
+          github.repository == 'IlyasYOY/voice-dictation' &&
+          github.repository_id == '1438924211' && github.repository_owner_id == '18665585' &&
+          vars.MACOS_SIGNING_ENABLED == 'true' &&
+          (steps.paths.outputs.plan == 'test' ||
+           (github.run_attempt > 1 && github.triggering_actor == github.repository_owner))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(python3 macos/prepare-release.py candidate)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
   check:
-    name: macOS build and tests
+    name: macOS native verification
+    needs: route
+    if: needs.route.outputs.plan != 'skip'
     runs-on: macos-26
     timeout-minutes: 30
     permissions:
@@ -45,8 +85,6 @@ jobs:
           test "$(uname -m)" = arm64
           swift --version
           kotlinc -version
-      - name: Test signing archive validation
-        run: python3 -m unittest discover -s macos/tests
       - name: Smoke-test the signer with a disposable key
         run: bash macos/tests/check_signing_fixture.sh
       - name: Build, compare Kotlin and Swift geometry, test audio and verify ZIP
@@ -62,14 +100,38 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  verify:
+    name: macOS build and tests
+    needs: [route, check]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require the planned result
+        env:
+          ROUTE: ${{ needs.route.result }}
+          PLAN: ${{ needs.route.outputs.plan }}
+          CHECK: ${{ needs.check.result }}
+        run: |
+          echo "route=$ROUTE plan=$PLAN check=$CHECK"
+          case "$ROUTE:$PLAN:$CHECK" in
+            success:skip:skipped|success:test:success|success:release:success) ;;
+            *) exit 1 ;;
+          esac
+      - if: cancelled()
+        run: exit 1
+
   sign:
     name: Sign macOS archive
-    needs: check
+    needs: [route, check, verify]
     if: >-
-      always() && !cancelled() && needs.check.result == 'success' &&
+      success() && needs.route.outputs.plan == 'release' && needs.route.outputs.version != '' &&
+      github.repository_id == '1438924211' && github.repository_owner_id == '18665585' &&
+      github.event.repository.private == false &&
       vars.MACOS_SIGNING_ENABLED == 'true' &&
       github.repository == 'IlyasYOY/voice-dictation' && github.ref == 'refs/heads/main' &&
-      github.event_name == 'push'
+      github.event_name == 'push' && github.event.after == github.sha
     runs-on: macos-26
     timeout-minutes: 10
     permissions:
@@ -108,6 +170,8 @@ jobs:
           import json, os, re, sys
           obj = json.load(open(sys.argv[1]))
           run = obj.get("workflow_run") or {}
+          assert str(obj["id"]) == os.environ["ARTIFACT_ID"]
+          assert str(run["head_repository_id"]) == os.environ["GITHUB_REPOSITORY_ID"]
           assert obj["name"] == "Voice-Dictation-macOS-arm64" and obj["expired"] is False
           assert str(run["id"]) == os.environ["GITHUB_RUN_ID"]
           assert str(run["repository_id"]) == os.environ["GITHUB_REPOSITORY_ID"]
@@ -126,6 +190,11 @@ jobs:
           printf '%s  %s\n' "$digest" signing-input/outer.zip | /usr/bin/shasum -a 256 -c -
           python3 macos/unpack-signing-artifact.py --unwrap signing-input/outer.zip signing-input/Voice-Dictation-macOS-arm64.zip
           rm -f signing-input/outer.zip signing-input/meta.json
+      - name: Recheck current main and unpublished version after queueing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.route.outputs.version }}
+        run: python3 macos/prepare-release.py candidate --require-version "$VERSION"
       - name: Sign only the validated bundle using an ephemeral keychain
         env:
           MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
@@ -147,9 +216,9 @@ jobs:
 
   disk-image:
     name: Package and verify macOS disk image
-    needs: [check, sign]
+    needs: [route, check, sign]
     if: >-
-      always() && !cancelled() &&
+      success() && needs.route.outputs.plan == 'release' && needs.route.outputs.version != '' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       needs.check.result == 'success' && needs.sign.result == 'success'
     runs-on: macos-26
@@ -164,6 +233,11 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Recheck current main and unpublished version after queueing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.route.outputs.version }}
+        run: python3 macos/prepare-release.py candidate --require-version "$VERSION"
       - name: Require the signer upload's exact artifact ID
         env:
           ARTIFACT_ID: ${{ needs.sign.outputs.artifact-id }}

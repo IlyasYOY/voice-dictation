@@ -27,6 +27,11 @@ existing="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
 test -z "$existing"
 gh api "repos/$GITHUB_REPOSITORY/releases/latest" |
   jq -e '.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")' >/dev/null
+require_current_main() {
+  gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" |
+    jq -e --arg sha "$GITHUB_SHA" '.object.type == "commit" and .object.sha == $sha' >/dev/null
+}
+require_current_main
 gh release create "$tag" "$dmg" SHA256SUMS --repo "$GITHUB_REPOSITORY" \
   --draft --latest=false --target "$GITHUB_SHA" \
   --title "Voice Dictation macOS $VERSION" \
@@ -44,6 +49,7 @@ verify_release() {
     ' >/dev/null
 }
 verify_release true
+require_current_main
 gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
 verify_release false
 gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" |
