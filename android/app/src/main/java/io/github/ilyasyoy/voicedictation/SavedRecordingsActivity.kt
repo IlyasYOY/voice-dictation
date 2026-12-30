@@ -5,58 +5,55 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import io.github.ilyasyoy.voicedictation.session.DictationSessions
-import io.github.ilyasyoy.voicedictation.ui.RecordingHistorySheet
-import io.github.ilyasyoy.voicedictation.ui.theme.VoiceDictationTheme
+import java.util.UUID
 
 internal data class HistoryWidgetSelection(val id: String, val play: Boolean, val delivery: Int)
 
-/** Bubble recovery uses the same sheet and actions as the main screen; no editor is retained. */
-class SavedRecordingsActivity: ComponentActivity() {
-    private var selection by mutableStateOf<HistoryWidgetSelection?>(null)
-    private var delivery = 0
+/** Explicit internal requests are consumed once. MainActivity is exported for the launcher,
+ * so extras alone must never be able to start playback of a private recording. */
+internal object HistoryNavigation {
+    data class Request(val token: String, val recordingId: String? = null, val play: Boolean = false)
+    private const val ACTION = "io.github.ilyasyoy.voicedictation.OPEN_HISTORY"
+    private const val EXTRA_TOKEN = "history_request_token"
+    private val pending = mutableMapOf<String, Request>()
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge(); DictationSessions.prepare(this)
-        delivery = savedInstanceState?.getInt("delivery") ?: 0
-        selection = if (savedInstanceState == null) widgetSelectionFrom(intent, delivery) else {
-            savedInstanceState.getString("widget_id")?.let {
-                HistoryWidgetSelection(it, savedInstanceState.getBoolean(EXTRA_PLAY), delivery)
-            }
-        }
-        setContent { VoiceDictationTheme { Surface(Modifier.fillMaxSize()) {
-            RecordingHistorySheet(onDismiss = ::finish, selection = selection)
-        } } }
+    @Synchronized
+    fun intent(context: Context, recordingId: String? = null, play: Boolean = false): Intent {
+        val request = Request(UUID.randomUUID().toString(), recordingId, play)
+        // Requests are only retained until the Activity receives them; bound the queue if
+        // Android declines an activity launch while the app is in the background.
+        if (pending.size >= 16) pending.remove(pending.keys.first())
+        pending[request.token] = request
+        return Intent(context, MainActivity::class.java)
+            .setAction(ACTION).putExtra(EXTRA_TOKEN, request.token)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putInt("delivery", delivery)
-        selection?.let {
-            outState.putString("widget_id", it.id)
-            outState.putBoolean(EXTRA_PLAY, it.play)
-        }
+    @Synchronized
+    fun consume(intent: Intent): Request? =
+        if (intent.action == ACTION) intent.getStringExtra(EXTRA_TOKEN)?.let { pending.remove(it) } else null
+}
+
+/** Compatibility destination for existing launcher PendingIntents. It never draws history:
+ * the shared, adaptive main screen owns UI, playback and selection on all form factors. */
+class SavedRecordingsActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        forward(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
-        delivery++
-        selection = widgetSelectionFrom(intent, delivery)
+        forward(intent)
     }
 
-    private fun widgetSelectionFrom(intent: Intent, delivery: Int) = intent.data?.takeIf {
-        intent.action == WIDGET_HISTORY && it.scheme == WIDGET_SCHEME && it.authority == "recording"
-    }?.lastPathSegment?.let { HistoryWidgetSelection(it, intent.getBooleanExtra(EXTRA_PLAY, false), delivery) }
+    private fun forward(intent: Intent) {
+        val id = intent.data?.takeIf {
+            intent.action == WIDGET_HISTORY && it.scheme == WIDGET_SCHEME && it.authority == "recording"
+        }?.lastPathSegment
+        startActivity(HistoryNavigation.intent(this, id, id != null && intent.getBooleanExtra(EXTRA_PLAY, false)))
+        finish()
+    }
 
     internal companion object {
         private const val WIDGET_HISTORY = "io.github.ilyasyoy.voicedictation.widget.HISTORY"

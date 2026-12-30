@@ -17,6 +17,7 @@ import org.junit.Test
 import java.util.UUID
 
 class LauncherWidgetTest {
+    @get:Rule val setup: org.junit.rules.TestRule = ExistingFeatureSetupRule()
     @get:Rule val compose = createEmptyComposeRule()
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
@@ -29,7 +30,7 @@ class LauncherWidgetTest {
         ActivityScenario.launch<WidgetActivity>(WidgetActivity.intent(context, WidgetActivity.STATS)).use {
             compose.onNodeWithTag("statistics_screen").assertIsDisplayed()
         }
-        ActivityScenario.launch<SavedRecordingsActivity>(SavedRecordingsActivity.widgetIntent(context)).use {
+        ActivityScenario.launch<MainActivity>(HistoryNavigation.intent(context)).use {
             compose.onNodeWithTag("history_content").assertExists()
         }
     }

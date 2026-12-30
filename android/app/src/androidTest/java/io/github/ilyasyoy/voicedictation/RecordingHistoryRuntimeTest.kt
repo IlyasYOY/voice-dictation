@@ -80,12 +80,70 @@ class RecordingHistoryRuntimeTest {
         ids.forEach {repository.discard(it)}
         MainActivity.testNotice=null;MainActivity.testFactory=null
     } }
+    @Test fun recoveryRouteUsesNormalAdaptiveMainAndReselectsHistoryAfterRecreation() {
+        instrumentation.runOnMainSync {
+            repeat(4) { seed(SavedRecordingStatus.COMPLETE, "Synthetic history $it") }
+        }
+        val expectWide = InstrumentationRegistry.getArguments().getString("expectWide") == "true"
+        ActivityScenario.launch<MainActivity>(HistoryNavigation.intent(context)).use { scenario ->
+            compose.onNodeWithTag("adaptive_root").assertExists()
+            compose.onNodeWithTag("dictation_pane").assertExists()
+            compose.onNodeWithTag(if (expectWide) "history_pane" else "history_sheet").assertIsDisplayed()
+            compose.onNodeWithTag("history_list").assertIsDisplayed()
+            capture("recovery-adaptive-main")
+            compose.onNodeWithTag("words_tab").performClick()
+            lateinit var activity: MainActivity
+            scenario.onActivity { activity = it; it.startActivity(HistoryNavigation.intent(it)) }
+            compose.waitUntil(15_000) { compose.onAllNodesWithTag("history_list").fetchSemanticsNodes().isNotEmpty() }
+            scenario.onActivity { assertSame(activity, it) }
+            scenario.recreate()
+            compose.onNodeWithTag("adaptive_root").assertExists()
+            compose.onNodeWithTag("history_list").assertIsDisplayed()
+            compose.onNodeWithTag(if (expectWide) "history_pane" else "history_sheet").assertIsDisplayed()
+            capture("recovery-after-recreation")
+        }
+    }
+
+    @Test fun realColdWidgetRoutesToMainAndHistoryRequestCannotBeForgedOrReplayed() {
+        lateinit var selected: String
+        instrumentation.runOnMainSync { selected = seed(SavedRecordingStatus.COMPLETE, "Synthetic cold widget") }
+        val issued = HistoryNavigation.intent(context, selected, play = true)
+        assertEquals(selected, HistoryNavigation.consume(issued)?.recordingId)
+        assertNull(HistoryNavigation.consume(issued))
+        val forged = android.content.Intent(context, MainActivity::class.java)
+            .setAction("io.github.ilyasyoy.voicedictation.OPEN_HISTORY")
+            .putExtra("history_request_token", "forged")
+        assertNull(HistoryNavigation.consume(forged))
+        val template = SavedRecordingsActivity.widgetIntent(context)
+        val launch = android.app.PendingIntent.getActivity(context, 2, template, android.app.PendingIntent.FLAG_MUTABLE)
+        val monitor = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+        val resumed = androidx.test.runner.lifecycle.Stage.RESUMED
+        try {
+            launch.send(context, 0, SavedRecordingsActivity.widgetSelection(selected))
+            val tag = "history_text_$selected"
+            compose.waitUntil(15_000) {
+                runCatching { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+            }
+            compose.onNodeWithTag("adaptive_root").assertExists()
+            compose.onNodeWithTag(tag).assertIsDisplayed().assertTextEquals("Synthetic cold widget")
+            instrumentation.runOnMainSync {
+                val activity = monitor.getActivitiesInStage(resumed).filterIsInstance<MainActivity>().single()
+                assertNull(ViewModelProvider(activity)[HistoryViewModel::class.java].playback.state.value.id)
+            }
+        } finally {
+            launch.cancel()
+            instrumentation.runOnMainSync {
+                monitor.getActivitiesInStage(resumed).filterIsInstance<MainActivity>().forEach { it.finish() }
+            }
+        }
+    }
+
     @Test fun widgetHistoryUsesFullDurableCount() {
         var selected = ""
         instrumentation.runOnMainSync {
             repeat(4) { selected = seed(SavedRecordingStatus.COMPLETE, "Synthetic widget recording") }
         }
-        ActivityScenario.launch<SavedRecordingsActivity>(SavedRecordingsActivity.widgetIntent(context, selected)).use {
+        ActivityScenario.launch<MainActivity>(HistoryNavigation.intent(context, selected)).use {
             compose.onNodeWithTag("saved_recordings").assert(
                 hasContentDescription(context.getString(R.string.saved_recordings, 4), substring = true))
         }
@@ -99,25 +157,27 @@ class RecordingHistoryRuntimeTest {
         }
         val template = SavedRecordingsActivity.widgetIntent(context)
         val launch = android.app.PendingIntent.getActivity(context, 1, template, android.app.PendingIntent.FLAG_MUTABLE)
-        // The second delivery replaces Activity.intent. Keep the actual instance rather
-        // than matching lifecycle events against only the original, unfilled intent.
-        val activity = instrumentation.startActivitySync(template) as SavedRecordingsActivity
+        // Both deliveries must reuse one main activity, even after entering Words.
+        ActivityScenario.launch<MainActivity>(HistoryNavigation.intent(context)).use { scenario ->
+        lateinit var activity: MainActivity
+        scenario.onActivity { activity = it }
         try {
             val tag = "history_text_$selected"
             compose.onNodeWithTag("history_list").assertExists()
             compose.onNodeWithTag(tag).assertDoesNotExist()
             repeat(2) { attempt ->
                 launch.send(context, 0, SavedRecordingsActivity.widgetSelection(selected))
-                compose.waitUntil(15_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+                compose.waitUntil(15_000) { runCatching { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false) }
                 compose.onNodeWithTag(tag).assertIsDisplayed().assertTextEquals("Older synthetic selection")
-                instrumentation.runOnMainSync { assertNull(ViewModelProvider(activity)[HistoryViewModel::class.java].playback.state.value.id) }
+                scenario.onActivity { assertSame(activity, it); assertNull(ViewModelProvider(it)[HistoryViewModel::class.java].playback.state.value.id) }
                 if (attempt == 0) {
                     compose.onNodeWithTag("history_expand_$selected").performClick()
                     compose.onNodeWithTag("words_tab").performClick()
                     compose.onNodeWithTag(tag).assertDoesNotExist()
                 }
             }
-        } finally { instrumentation.runOnMainSync { activity.finish() } }
+        } finally { launch.cancel() }
+        }
     }
 
     @Test fun widgetPlayOpensAndPlaysTheSelectedOlderRecording() {
@@ -126,10 +186,9 @@ class RecordingHistoryRuntimeTest {
             selected = seed(SavedRecordingStatus.COMPLETE, "Synthetic older widget recording")
             repeat(4) { seed(SavedRecordingStatus.COMPLETE, "Synthetic newer widget recording") }
         }
-        val selection = SavedRecordingsActivity.widgetSelection(selected, play = true)
-        val intent = SavedRecordingsActivity.widgetIntent(context).apply { fillIn(selection, 0) }
+        val intent = HistoryNavigation.intent(context, selected, play = true)
         assertTrue(repository.records().indexOfFirst { it.id == selected } >= 4)
-        ActivityScenario.launch<SavedRecordingsActivity>(intent).use { scenario ->
+        ActivityScenario.launch<MainActivity>(intent).use { scenario ->
             lateinit var model: HistoryViewModel
             scenario.onActivity { model = ViewModelProvider(it)[HistoryViewModel::class.java] }
             // Query the same state the row renders. A semantics query waits for Compose
@@ -176,7 +235,7 @@ class RecordingHistoryRuntimeTest {
             compose.onNodeWithText("Audio and text stay on this device until you delete them. Nothing is uploaded automatically.").assertDoesNotExist()
             capture("05-history-pending")
             compose.onNodeWithTag("history_content").performSemanticsAction(SemanticsActions.Dismiss) { it() }
-            compose.onNodeWithTag("history_sheet").assertIsNotDisplayed()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("history_content").fetchSemanticsNodes().isEmpty() }
             compose.onNodeWithTag("history_swipe", useUnmergedTree = true).performTouchInput { swipeUp() }
             compose.onNodeWithTag("history_sheet").assertExists()
         }
@@ -224,7 +283,7 @@ class RecordingHistoryRuntimeTest {
         instrumentation.runOnMainSync {id=seed(SavedRecordingStatus.FAILED)}
         val bytes=repository.audio(id).readBytes()
         try {
-            ActivityScenario.launch(SavedRecordingsActivity::class.java).use {
+            ActivityScenario.launch<MainActivity>(HistoryNavigation.intent(context)).use {
                 compose.onNodeWithText("Transcription failed").assertDoesNotExist()
                 compose.onNodeWithTag("history_expand_$id").assertDoesNotExist()
                 compose.onNodeWithTag("history_retry_$id").performScrollTo().assert(hasContentDescription("Retry transcription"))
@@ -266,7 +325,7 @@ class RecordingHistoryRuntimeTest {
         }
         instrumentation.runOnMainSync {AndroidRecordingPlayback.interrupt()}
         assertNull(player.state.value.id)
-        ActivityScenario.launch(SavedRecordingsActivity::class.java).use { scenario ->
+        ActivityScenario.launch<MainActivity>(HistoryNavigation.intent(context)).use { scenario ->
             compose.onNodeWithTag("history_play_$id").performScrollTo().performClick()
             compose.waitUntil(15000) { compose.onAllNodes(hasContentDescription("Pause", substring=true)).fetchSemanticsNodes().isNotEmpty() }
             scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
@@ -350,13 +409,14 @@ class RecordingHistoryRuntimeTest {
             compose.waitForIdle()
             val device = androidx.test.uiautomator.UiDevice.getInstance(instrumentation)
             device.waitForIdle(); device.pressBack()
-            compose.onNodeWithTag("history_sheet").assertIsNotDisplayed()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("history_content").fetchSemanticsNodes().isEmpty() }
+            compose.onNodeWithTag("history_content").assertDoesNotExist()
             compose.onNodeWithTag("saved_recordings").performClick()
             compose.onNodeWithTag("history_sheet").performTouchInput { swipeDown() }
             compose.waitUntil(10000) { compose.onAllNodesWithTag("history_content").fetchSemanticsNodes().isEmpty() }
             compose.onNodeWithTag("saved_recordings").performClick()
             compose.onNodeWithTag("history_content").performSemanticsAction(SemanticsActions.Dismiss) { it() }
-            compose.onNodeWithTag("history_sheet").assertIsNotDisplayed()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("history_content").fetchSemanticsNodes().isEmpty() }
         }
     }
 
