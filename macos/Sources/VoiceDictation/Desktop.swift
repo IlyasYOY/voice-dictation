@@ -177,11 +177,11 @@ final class Vocabulary {
 struct Home: View {
     @ObservedObject var app: DictationApp
     @Environment(\.colorScheme) var colors
-    @State private var selectingWords = false
-    @State private var selectedWords: Set<String> = []
-    @State private var deletion: Set<String> = []
-    @State private var confirmWordDeletion = false
-    @State private var vocabularyTransferStatus = ""
+    @ViewState private var selectingWords = false
+    @ViewState private var selectedWords: Set<String> = []
+    @ViewState private var deletion: Set<String> = []
+    @ViewState private var confirmWordDeletion = false
+    @ViewState private var vocabularyTransferStatus = ""
     var body: some View {
         GeometryReader { geo in
             let wide = geo.size.width >= 760
@@ -250,8 +250,8 @@ struct Home: View {
     var dictation: some View {
         let busy = app.active != nil && app.recording == nil
         let progress = app.dot.phase == .check ? tr("Проверка…","Checking…") : (app.dot.phase == .edit ? tr("Обработка…","Editing…") : tr("Распознавание…","Transcribing…"))
-        let title = busy ? progress : app.dot.phase == .copyReady ? tr("Скопировать текст","Copy text") :
-            app.recording == nil ? tr("Начать диктовку","Start dictation") : tr("Остановить и распознать","Stop and transcribe")
+        let title = app.downloadLabel ?? (busy ? progress : app.dot.phase == .copyReady ? tr("Скопировать текст","Copy text") :
+            app.recording == nil ? tr("Начать диктовку","Start dictation") : tr("Остановить и распознать","Stop and transcribe"))
         return VStack(spacing:12) {
             Spacer()
             Button(action:app.dictationButtonAction) {
@@ -287,7 +287,7 @@ struct Home: View {
                         .buttonStyle(.link).help(app.insertionGuide.path)
                         .accessibilityIdentifier("insertion-help-home")
                 }
-                Text(app.message.isEmpty ? (app.useCloud ? "OpenAI · gpt-transcribe" : tr("Parakeet Ultra  ·  На этом Mac","Parakeet Ultra  ·  On this Mac")) : app.message).foregroundStyle(.secondary)
+                Text(app.message.isEmpty ? (app.useCloud ? "OpenAI · gpt-transcribe" : app.localModel.name + tr("  ·  На этом Mac","  ·  On this Mac")) : app.message).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center).padding(.horizontal)
             }
             Spacer()
@@ -404,7 +404,7 @@ struct Home: View {
                 }
             }
             if !app.problem.isEmpty { Text(app.problem).foregroundStyle(.red) }
-            Text(LocalSpeech.boostingReady ? tr("Подсказки для OpenAI и Parakeet","Hints for OpenAI and Parakeet") : tr("Для подсказок на Mac скачай модель словаря в настройках.","Download the vocabulary model in Settings for on-device hints.")).font(.caption).foregroundStyle(.secondary)
+            Text(tr("Для локального распознавания включи словарь в настройках.","Enable custom words in Settings for local recognition.")).font(.caption).foregroundStyle(.secondary)
             List(app.words,id:\.self) { word in
                 if selectingWords {
                     Toggle(word,isOn:Binding(get:{selectedWords.contains(word)},set:{ checked in
@@ -560,9 +560,6 @@ struct Preferences: View {
                                 NSWorkspace.shared.open(url)
                             }
                         }
-                    }
-                    LabeledContent("Parakeet Ultra") {
-                        Button(LocalSpeech.installed ? tr("Установлена","Installed") : tr("Скачать…","Download…"),action:app.downloadModel).disabled(LocalSpeech.installed || app.active != nil)
                     }
                 }
                 ProcessingPreferences(app:app)

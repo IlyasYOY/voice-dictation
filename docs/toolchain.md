@@ -1,5 +1,21 @@
 # Toolchains
 
+## Native speech library
+
+Both apps build the Rust static library with Cargo, Git and a C compiler.
+Use Rust 1.101.0, pinned in android/native/build.sh for both CI and local builds. The first
+build fetches the pinned source from GitHub without the model blobs. No model is
+bundled. The build uses Cargo offline after that checkout. See
+[notices](../THIRD_PARTY_NOTICES.md) for the revision and licenses.
+
+Android also needs the official NDK r29 (29.0.14206865) and the matching Rust
+standard library for aarch64-linux-android. Set ANDROID_NDK_HOME to your NDK
+directory. GitHub Actions uses that exact preinstalled NDK under ANDROID_HOME. In a rustup toolchain, use `rustup target add aarch64-linux-android`.
+The build does not install an SDK or accept licenses. The ARM64 library links
+at API 26 with 16 KiB page alignment. Other Android ABIs keep the existing
+Parakeet support. Use the documented shell builds for both platforms so the
+native library is available before the Swift or Kotlin build.
+
 ## macOS
 
 Build from the repository root with Git, Swift 6.2+ and the macOS SDK on Apple Silicon. The CI runner is macos-26 with JDK 17 and kotlinc. The [Mac guide](../macos/README.md) documents the pinned FluidAudio revision and ASR-only manifest patch.

@@ -72,7 +72,9 @@ def plan(client, event, payload, sha):
     if client == "android":
         independent = all(path.startswith(b"macos/") or path == CASK for path in changed)
     elif client == "macos":
-        independent = changed.isdisjoint(REFERENCE) and all(
+        independent = changed.isdisjoint(REFERENCE) and not any(
+            path.startswith((b"android/app/src/main/assets/licenses/", b"android/native/")) for path in changed
+        ) and all(
             path.startswith(b"android/") for path in changed)
     else:
         raise ValueError("Unknown client")

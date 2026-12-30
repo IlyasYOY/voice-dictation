@@ -141,6 +141,8 @@ fun DictationScreen(
                             modeSaveFailed = !change(value)
                         }
                     }
+                    if (localModelContent != null) localModelContent()
+                    else OfflineModelSettings(!state.audioBusy, localOnly)
                     SettingsSection(stringResource(R.string.settings_general)) {
                         SettingsGroup {
                             SettingsRow(stringResource(R.string.settings_floating), "floating_setup",
@@ -159,8 +161,6 @@ fun DictationScreen(
                             }
                         }
                     }
-                    if (localModelContent != null) localModelContent()
-                    else OfflineModelSettings(!state.audioBusy, localOnly)
                     if (!localOnly) SettingsSection(stringResource(R.string.settings_openai)) {
                         SettingsGroup(Modifier.testTag("openai_settings")) {
                             SettingsRow(stringResource(R.string.api_key), "expand_api_key",

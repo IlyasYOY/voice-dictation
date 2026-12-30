@@ -9,7 +9,11 @@ let fluidAudio: Package.Dependency =
 let package = Package(
     name: "VoiceDictation",
     platforms: [.macOS(.v14)],
-    dependencies: [fluidAudio],
-    targets: [.executableTarget(name: "VoiceDictation", dependencies: [.product(name: "FluidAudio", package: "FluidAudio")])],
+    dependencies: [fluidAudio, .package(path: "../android/native")],
+    targets: [
+        .executableTarget(name: "VoiceDictation", dependencies: [
+            .product(name: "FluidAudio", package: "FluidAudio"), .product(name: "CTiny", package: "native")
+        ])
+    ],
     swiftLanguageModes: [.v5]
 )

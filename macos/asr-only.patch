@@ -33,3 +33,32 @@
          .target(
              name: "FastClusterWrapper",
              path: "Sources/FastClusterWrapper",
+--- Sources/FluidAudio/Shared/AppLogger.swift
++++ Sources/FluidAudio/Shared/AppLogger.swift
+@@ -64,23 +64,5 @@
+     private func log(_ level: Level, _ message: String) {
+-        #if DEBUG
+-        logToConsole(level, message)
+-        #else
+-        switch level {
+-        case .debug:
+-            osLogger.debug("\(message)")
+-        case .info:
+-            osLogger.info("\(message)")
+-        case .notice:
+-            osLogger.notice("\(message)")
+-        case .warning:
+-            osLogger.warning("\(message)")
+-            logToConsole(level, message)  // Also log warnings to console in release
+-        case .error:
+-            osLogger.error("\(message)")
+-            logToConsole(level, message)  // Also log errors to console in release
+-        case .fault:
+-            osLogger.fault("\(message)")
+-            logToConsole(level, message)  // Also log faults to console in release
+-        }
+-        #endif
++        // Voice Dictation modification. ASR messages may include dictation,
++        // PCM samples and vocabulary. Never forward them to either sink.
++        return
+     }

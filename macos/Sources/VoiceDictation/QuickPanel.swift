@@ -222,8 +222,8 @@ private struct QuickContent: View {
     private var unavailable: Bool { busy || app.setup != nil || app.requestingMic || app.unsaved != nil }
     private var accent: Color { colors == .dark ? Color(red:0.79,green:0.69,blue:1) : Color(red:0.43,green:0.26,blue:0.72) }
     private var source: String {
-        if app.dot.phase == .local && busy { return "Parakeet Ultra" }
-        return app.useCloud ? "OpenAI · gpt-transcribe" : LocalSpeech.installed ? "Parakeet Ultra" : tr("Нужна модель Parakeet","Parakeet required")
+        if app.dot.phase == .local && busy { return app.localModel.name }
+        return app.useCloud ? "OpenAI · gpt-transcribe" : app.localReady ? app.localModel.name : tr("Нужна модель","Model required")
     }
     var body: some View {
         ViewThatFits(in:.vertical) {
@@ -345,8 +345,8 @@ private struct QuickContent: View {
         VStack(alignment:.leading,spacing:spacing) {
             Toggle(tr("Только на Mac","On this Mac only"),isOn:app.offlineBinding)
                 .accessibilityIdentifier("quick-offline").disabled(!app.canChangeRecognition)
-            if !app.useCloud && !LocalSpeech.installed {
-                Button(tr("Загрузить Parakeet в настройках…","Get Parakeet in Settings…"),action:app.openPreferences)
+            if !app.useCloud && !app.localReady {
+                Button(tr("Загрузить модель в настройках…","Get a model in Settings…"),action:app.openPreferences)
                     .buttonStyle(.link)
             } else if !app.hasKey && !app.offline {
                 Button(tr("Добавить ключ OpenAI…","Add OpenAI key…"),action:app.openPreferences)

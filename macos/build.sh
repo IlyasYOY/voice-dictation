@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
+bash ../android/native/build.sh macos
 output="${1:-$PWD/.build}"
 mkdir -p "$output"
 output="$(cd "$output" && pwd)"
@@ -22,10 +23,11 @@ swiftc Sources/VoiceDictation/SoftCurrent.swift Tools/main.swift -o "$output/ren
 cp Info.plist "$app/Contents/Info.plist"
 cp "$bin/VoiceDictation" "$app/Contents/MacOS/VoiceDictation"
 ditto "$bin/FluidAudio_FluidAudio.bundle" "$app/Contents/Resources/FluidAudio_FluidAudio.bundle"
+notices="$app/Contents/Resources/Licenses"
+mkdir -p "$notices"
+cp ../LICENSE ../THIRD_PARTY_NOTICES.md "$notices/"
+cp ../android/app/src/main/assets/licenses/{Apache-2.0.txt,Silero-MIT.txt,Rust-*} "$notices/"
 if [[ -n "${VOICE_LOCAL_FLUIDAUDIO:-}" ]]; then
-    notices="$app/Contents/Resources/Licenses"
-    mkdir -p "$notices"
-    cp ../LICENSE ../THIRD_PARTY_NOTICES.md "$notices/"
     cp "$VOICE_LOCAL_FLUIDAUDIO/LICENSE" "$notices/FluidAudio-LICENSE"
     cp "$VOICE_LOCAL_FLUIDAUDIO"/ThirdPartyLicenses/*.md "$notices/"
 fi

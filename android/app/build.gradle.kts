@@ -105,3 +105,13 @@ dependencies {
     androidTestImplementation(libs.uiautomator)
     androidTestImplementation(libs.androidx.test.espresso.core)
 }
+
+val tinyRuntime by tasks.registering(Exec::class) {
+    workingDir(rootProject.projectDir.parentFile)
+    commandLine("bash", "android/native/build.sh", "android")
+    // Recheck the pinned sources and compiler on every build. Cargo is incremental.
+    outputs.upToDateWhen { false }
+    outputs.file(layout.buildDirectory.file("tiny/arm64-v8a/libvoice_tiny.so"))
+}
+android.sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("tiny"))
+tasks.named("preBuild") { dependsOn(tinyRuntime) }

@@ -82,43 +82,12 @@ extension DictationApp {
         }
         objectWillChange.send()
     }
-    func downloadVocabularyModel() {
-        guard active == nil,setup == nil,check == nil,!LocalSpeech.boostingReady else { return }
-        let alert = NSAlert()
-        alert.messageText = tr("Загрузить дополнительную модель Parakeet CTC 110M?","Download the additional Parakeet CTC 110M model?")
-        alert.informativeText = tr("Она сверяет слова словаря с аудио на Mac. Для загрузки нужен интернет.","It compares vocabulary with audio on this Mac. Downloading requires internet access.")
-        alert.addButton(withTitle:tr("Скачать","Download"))
-        alert.addButton(withTitle:tr("Отмена","Cancel"))
-        guard alert.runModal() == .alertFirstButtonReturn, active == nil, setup == nil else { return }
-        setup = Task { @MainActor in
-            defer { setup = nil; rebuildMenu() }
-            do {
-                _ = try await CtcModels.download()
-                guard LocalSpeech.boostingReady else { throw CloudError.noModel }
-                flash(tr("Словарь готов","Local vocabulary ready"))
-            } catch { flash(tr("Не удалось скачать модель","Could not download model")) }
-        }
-        rebuildMenu()
-    }
-    func removeModel() {
-        guard active == nil,setup == nil,check == nil,LocalSpeech.installed else { return }
-        let alert = NSAlert()
-        alert.messageText = tr("Переместить Parakeet Ultra в Корзину?","Move Parakeet Ultra to the Trash?")
-        alert.informativeText = tr("Кэш FluidAudio могут использовать и другие приложения. Для локальной диктовки понадобится повторная загрузка.","Other apps may use this FluidAudio cache. Local dictation will require another download.")
-        alert.addButton(withTitle:tr("Отмена","Cancel"))
-        alert.addButton(withTitle:tr("Удалить","Delete"))
-        guard alert.runModal() == .alertSecondButtonReturn,active == nil,setup == nil else { return }
-        setup = Task { @MainActor in
-            defer { setup = nil; rebuildMenu() }
-            do { try await LocalSpeech.shared.uninstall(); flash(tr("Модель удалена","Model removed")) }
-            catch { flash(tr("Не удалось удалить модель","Could not remove model")) }
-        }
-        rebuildMenu()
-    }
     func recognize(_ entry: Entry, token: UUID, cloudOnly: Bool = false, explicitStop: Bool = false, editOnly: Bool = false) {
         guard let history, dictionary != nil else { finish(tr("Не удалось открыть хранилище","Could not open storage")); return }
         let file = history.audio(entry.id)
         let terms = words
+        let engine = localModel
+        let hints = useCustomWords ? terms : []
         let config = savedEdit
         let online = useCloud
         guard online || !(cloudOnly || editOnly) else { finish(tr("Нет доступа к OpenAI","No OpenAI access")); return }
@@ -138,7 +107,7 @@ extension DictationApp {
                             remote = try await api.transcribe(file,words:terms,context:hint)
                         } catch {
                             try Task.checkCancellation()
-                            guard !cloudOnly,LocalSpeech.installed,Self.permitsFallback(error) else { throw error }
+                            guard !cloudOnly,LocalSpeech.store.location(engine) != nil,Self.permitsFallback(error) else { throw error }
                             self.dot.show(tr("На Mac…","On Mac…"),state:.local)
                         }
                     }
@@ -146,8 +115,8 @@ extension DictationApp {
                     let text: String
                     if let remote { text = remote }
                     else {
-                        guard LocalSpeech.installed else { throw CloudError.noModel }
-                        text = try await LocalSpeech.shared.transcribe(file,words:terms)
+                        guard LocalSpeech.store.location(engine) != nil else { throw CloudError.noModel }
+                        text = try await LocalSpeech.shared.transcribe(file, words:hints, model:engine)
                     }
                     guard self.generation == token, !Task.isCancelled else { return }
                     guard !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw CloudError.invalid }
@@ -159,7 +128,7 @@ extension DictationApp {
                     row.editingMS = nil
                     row.fallback = remote == nil && api != nil
                     row.text = text
-                    row.source = remote == nil ? "Parakeet Ultra" : "gpt-transcribe"
+                    row.source = remote == nil ? engine.name : "gpt-transcribe"
                     row.recognitionMS = Self.elapsed(started)
                     row.status = remote != nil && config.enabled ? "editing" : "done"
                     guard self.persist(row) else { return }
@@ -262,8 +231,9 @@ struct CloudPreferences: View {
     var body: some View {
         Section(tr("Распознавание","Recognition")) {
             Toggle(tr("Только на Mac","On this Mac only"),isOn:app.offlineBinding).disabled(!app.canChangeRecognition)
-            Text(app.offline ? tr("Только Parakeet Ultra. Запросы к OpenAI отключены.","Parakeet Ultra only. OpenAI requests are disabled.") :
-                    tr("С ключом запись после остановки отправляется в OpenAI вместе со словарём. Без ключа или связи работает Parakeet Ultra.","With a key, Stop sends audio and vocabulary to OpenAI. Without a key or connection, dictation uses Parakeet Ultra.")).foregroundStyle(.secondary)
+            LocalModelPicker(app: app)
+            Text(app.offline ? tr("Запросы к OpenAI отключены.","OpenAI requests are disabled.") :
+                    tr("С ключом запись и словарь отправляются в OpenAI. Без ключа или связи работает локальная модель.","With a key, Stop sends audio and vocabulary to OpenAI. Without a key or connection, dictation uses the local model.")).foregroundStyle(.secondary)
             HStack {
                 SecureField(app.hasKey ? tr("Новый ключ OpenAI","New OpenAI key") : tr("Ключ OpenAI","OpenAI key"),text:$app.candidate)
                 Button(tr("Сохранить","Save")) { app.saveKey(remove:false) }.disabled(app.candidate.isEmpty || app.active != nil)
@@ -271,9 +241,6 @@ struct CloudPreferences: View {
             }
             Link(tr("Биллинг OpenAI","OpenAI billing"),destination:URL(string:"https://platform.openai.com/settings/organization/billing/overview")!)
             if !app.cloudNotice.isEmpty { Text(app.cloudNotice).foregroundStyle(.secondary) }
-            Button(LocalSpeech.boostingReady ? tr("Локальный словарь готов","Local vocabulary ready") : tr("Скачать модель для локального словаря…","Download local vocabulary model…"),action:app.downloadVocabularyModel)
-                .disabled(LocalSpeech.boostingReady || app.active != nil || app.setup != nil)
-            if LocalSpeech.installed { Button(tr("Удалить Parakeet Ultra…","Remove Parakeet Ultra…"),role:.destructive,action:app.removeModel).disabled(app.active != nil || app.setup != nil) }
         }
     }
 }

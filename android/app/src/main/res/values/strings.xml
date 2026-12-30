@@ -184,8 +184,6 @@
     <string name="diagnostics_saving">Saving…</string>
     <string name="diagnostics_saved">Logs saved. Share the ZIP when reporting a problem.</string>
     <string name="diagnostics_failed">Couldn’t save logs. Try another location.</string>
-    <string name="offline_model_name">Parakeet Ultra</string>
-    <string name="offline_model_missing">Not downloaded · about %1$d MB</string>
     <string name="offline_model_progress">Downloading… %1$d%%</string>
     <string name="offline_model_failed">Could not download the model</string>
     <string name="offline_model_no_space">Not enough storage to download the model</string>
@@ -216,7 +214,7 @@
     <string name="settings_support">Support</string>
     <string name="settings_version">Version %1$s</string>
     <string name="floating_saved_audio">Saved recordings</string>
-    <string name="offline_model_remove_note">You’ll need to download Parakeet Ultra again to recognise speech offline. Your recordings stay in history.</string>
+    <string name="offline_model_remove_note">Remove %1$s? Recordings, custom words and recognition mode will be kept.</string>
     <string name="offline_model_remove_confirm">Remove</string>
     <string name="text_processing_only_when_needed">Only when needed</string>
     <string name="text_processing_only_when_needed_hint">OpenAI checks for clear self-corrections, false starts, and filler words. Use History to run your editing prompt manually.</string>
@@ -252,8 +250,8 @@
     <string name="stats_not_measured">—</string>
     <string name="stats_unavailable">History is unavailable</string>
     <string name="stats_openai">OpenAI</string>
-    <string name="stats_parakeet">Parakeet</string>
-    <string name="stats_fallback">OpenAI → Parakeet</string>
+    <string name="stats_parakeet">On device</string>
+    <string name="stats_fallback">OpenAI → local</string>
     <string name="words_select">Select</string>
     <string name="words_select_all">Select all</string>
     <string name="words_selected_count">Selected: %1$s</string>
@@ -265,4 +263,16 @@
     <string name="words_import_added">Words added: %1$s</string>
     <string name="words_export_done">Dictionary exported</string>
     <string name="words_file_error">Couldn\'t read or write the dictionary file. Choose a UTF-8 text file.</string>
+    <string name="asr_not_ready">Not installed</string>
+    <string name="asr_details">Details</string>
+    <string name="asr_more">More options for %1$s</string>
+    <string name="asr_words">Use custom words</string>
+    <string name="asr_choose">Use %1$s</string>
+    <string name="asr_disk">On disk · %1$,d B</string>
+    <string name="asr_transfer">Download · %1$,d B</string>
+    <string name="asr_tiny_locale">Alternative model · RU, EN, UK. One language per segment. No Spanish.</string>
+    <string name="asr_wer_note">¹ WER on 12 synthetic clips. Lower is better.</string>
+    <string name="asr_wer_groups">4 errors in 66 words · RU 0% · EN 8% · mixed 8.7%</string>
+    <string name="asr_recall">Custom words · %1$d/6 found, 0/6 false positives.</string>
+    <string name="asr_speed">API 37 emulator · peak app RSS %1$d MiB · median %2$d ms · RTF %3$s with custom words.</string>
 </resources>

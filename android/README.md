@@ -14,9 +14,9 @@ Android **8.0+ (API 26)** for recording, history and in-app transcription. Autom
 - The floating control uses the same tap/hold interaction. It inserts at most once into the original eligible editor, otherwise text remains available for Copy. It does not press Send or replace an entire field.
 - Vocabulary terms accompany explicit transcription requests. The Android 13+ floating control can use a short excerpt around the original cursor as an optional cloud recognition hint. Brackets mean context is available, not that it has been sent. Manually exported diagnostic ZIPs contain fixed event codes, not dictated text or credentials.
 
-There is no live audio streaming mode, automatic network retry, developer-operated transcription server or bundled API key. For offline recognition, download Parakeet Ultra once in Settings (about 671 MB, 64-bit Android). The app uses it when there is no network, OpenAI transcription is unavailable, or there is no configured key. The history phone icon marks on-device results. Choose **Transcribe with OpenAI** on a local result to explicitly send that same audio; failure keeps the local result.
+There is no live audio streaming mode, automatic network retry, developer-operated transcription server or bundled API key. For offline recognition, expand the local model under Settings → Recognition. Choose Parakeet Ultra (default, 64-bit Android) or Telegram TinyASR (ARM64, Russian, English or Ukrainian). TinyASR detects one language per segment. Use Parakeet for Spanish. The size reflects download bytes before installation and model files on disk afterwards. Open the three-dot menu for details or removal. **Use custom words** controls on-device hints only. The app uses the selected model when there is no network, OpenAI transcription is unavailable, or there is no configured key. The history phone icon marks on-device results. Choose **Transcribe with OpenAI** on a local result to explicitly send that same audio; failure keeps the local result.
 
-Choose **Settings → Recognition → Offline** to use only the on-device model. In Offline mode, the app never requests OpenAI for transcription, editing, history replay or model refresh. It keeps the key and cloud settings so switching back is reversible. If Parakeet Ultra is not installed, recording still works and the audio stays in history until you retry; the model download is explicit.
+Choose **Settings → Recognition → Offline** to use only the on-device model. In Offline mode, the app never requests OpenAI for transcription, editing, history replay or model refresh. It keeps the key and cloud settings so switching back is reversible. If no local model is installed, recording still works and the audio stays in history until you retry; the model download is explicit.
 
 ## Screenshots
 
@@ -60,7 +60,7 @@ See [editor compatibility](../docs/editor-insertion.md), [floating contract](../
 
 ## Build and contribute
 
-Use JDK **17 or 21**, Python **3**, Android API **36**, Build Tools **35.0.0**, and the committed Gradle **8.13** wrapper. Set up an SDK explicitly; do not accept its licenses implicitly. [Pinned versions/checksums](../docs/toolchain.md), [SDK/cloud setup](../docs/cloud-environment.md) and [CONTRIBUTING.md](../CONTRIBUTING.md) describe the prerequisites.
+Install the [Rust target and Android NDK](../docs/toolchain.md) for JNI. Use JDK **17 or 21**, Python **3**, Android API **36**, Build Tools **35.0.0**, and the committed Gradle **8.13** wrapper. Set up an SDK explicitly; do not accept its licenses implicitly. [Pinned versions/checksums](../docs/toolchain.md), [SDK/cloud setup](../docs/cloud-environment.md) and [CONTRIBUTING.md](../CONTRIBUTING.md) describe the prerequisites.
 
 ```sh
 cd android

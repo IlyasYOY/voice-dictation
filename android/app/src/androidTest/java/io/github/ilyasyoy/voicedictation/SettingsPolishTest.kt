@@ -16,7 +16,8 @@ import io.github.ilyasyoy.voicedictation.onboarding.SetupStore
 import io.github.ilyasyoy.voicedictation.session.DictationState
 import io.github.ilyasyoy.voicedictation.session.RecordingRecovery
 import io.github.ilyasyoy.voicedictation.ui.DictationScreen
-import io.github.ilyasyoy.voicedictation.ui.DownloadedModelRow
+import io.github.ilyasyoy.voicedictation.ui.ModelOption
+import io.github.ilyasyoy.voicedictation.offline.*
 import io.github.ilyasyoy.voicedictation.ui.SettingsGroup
 import io.github.ilyasyoy.voicedictation.ui.SettingsSection
 import io.github.ilyasyoy.voicedictation.ui.theme.VoiceDictationTheme
@@ -43,7 +44,7 @@ class SettingsPolishTest {
         }
     }
 
-    @Test fun installedModelHasDirectTrashActionWithConfirmation() {
+    @Test fun installedModelHasMenuRemovalWithConfirmation() {
         var removes = 0
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity -> activity.setContent {
@@ -54,8 +55,8 @@ class SettingsPolishTest {
                         localModelContent = {
                             SettingsSection(stringResource(R.string.settings_local_model)) {
                                 SettingsGroup {
-                                    DownloadedModelRow(stringResource(R.string.offline_model_name), localOnly = true,
-                                        enabled = true, onRemove = { removes++ })
+                                    ModelOption(SpeechModel.PARAKEET, ModelState(ModelStatus.READY), true, true, {}, {}, {},
+                                        onRemove = { removes++ })
                                 }
                             }
                         })
@@ -63,17 +64,19 @@ class SettingsPolishTest {
             } }
             compose.onNodeWithTag("open_settings").performClick()
             compose.onNodeWithTag("expand_history_limit").performScrollTo().performClick()
-            compose.onNodeWithTag("remove_offline_model").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("more_PARAKEET").performScrollTo().assertIsDisplayed()
             capture("settings-offline")
             compose.onNodeWithText(context.getString(R.string.settings_version, BuildConfig.VERSION_NAME))
                 .performScrollTo().assertIsDisplayed()
             capture("settings-version-offline")
-            compose.onNodeWithTag("remove_offline_model").performScrollTo()
+            compose.onNodeWithTag("more_PARAKEET").performScrollTo()
+            compose.onNodeWithTag("more_PARAKEET").performClick()
             compose.onNodeWithTag("remove_offline_model").performClick()
             assertEquals(0, removes)
             compose.onNodeWithText(context.getString(android.R.string.cancel)).performClick()
             assertEquals(0, removes)
-            compose.onNodeWithTag("remove_offline_model").performScrollTo().performClick()
+            compose.onNodeWithTag("more_PARAKEET").performScrollTo().performClick()
+            compose.onNodeWithTag("remove_offline_model").performClick()
             compose.onNodeWithTag("confirm_remove_offline_model").performClick()
             assertEquals(1, removes)
         }
