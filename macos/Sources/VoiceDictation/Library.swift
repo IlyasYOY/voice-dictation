@@ -147,7 +147,7 @@ struct HistoryCard: View {
     @ViewBuilder var actions: some View {
         if audio {
             Button(tr("Распознать ещё раз","Transcribe again")) { app.retry(entry) }
-            if entry.source == "Parakeet Ultra" {
+            if entry.source == "Parakeet Ultra" || entry.source == SpeechPackage.tiny.name {
                 Button(tr("Распознать в OpenAI","Transcribe with OpenAI")) { app.retry(entry,cloudOnly:true) }.disabled(!app.useCloud)
             }
         }

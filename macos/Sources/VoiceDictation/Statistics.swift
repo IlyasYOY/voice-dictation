@@ -42,7 +42,8 @@ struct Statistics {
         timing = [
             "OpenAI":Self.times(complete.filter { $0.source == "gpt-transcribe" }.compactMap(\.recognitionMS)),
             "Parakeet":Self.times(complete.filter { $0.source == "Parakeet Ultra" && $0.fallback != true }.compactMap(\.recognitionMS)),
-            "OpenAI → Parakeet":Self.times(complete.filter { $0.fallback == true }.compactMap(\.recognitionMS)),
+            "TinyASR":Self.times(complete.filter { $0.source == SpeechPackage.tiny.name && $0.fallback != true }.compactMap(\.recognitionMS)),
+            tr("OpenAI → локально","OpenAI → local"):Self.times(complete.filter { $0.fallback == true }.compactMap(\.recognitionMS)),
             tr("Обработка","Editing"):Self.times(processed.compactMap(\.editingMS))
         ]
     }

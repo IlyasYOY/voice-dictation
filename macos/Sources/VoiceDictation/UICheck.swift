@@ -34,9 +34,9 @@ final class UICheck {
         let args = CommandLine.arguments
         guard args.contains("--exercise-ui") else { return nil }
         guard args.count == 6, args[1] == "--exercise-ui", let id = UUID(uuidString: args[4]),
-              ["start", "restart", "textedit", "desktop", "desktop-toggle", "motion", "quick", "quick-restart", "chrome", "shortcuts", "insertion-help"].contains(args[5]) else { throw Failure("Invalid check parameters") }
+              ["start", "restart", "textedit", "desktop", "desktop-toggle", "motion", "quick", "quick-restart", "chrome", "shortcuts", "insertion-help", "migration", "asr", "asr-tiny", "asr-parakeet"].contains(args[5]) else { throw Failure("Invalid check parameters") }
         return try UICheck(fixtures: URL(fileURLWithPath: args[2]), output: URL(fileURLWithPath: args[3]),
-                           id: id, restart: ["restart","quick-restart"].contains(args[5]))
+                           id: id, restart: ["restart","quick-restart","migration"].contains(args[5]))
     }
     init(fixtures: URL, output: URL, id: UUID, restart: Bool) throws {
         self.fixtures = fixtures
@@ -73,10 +73,40 @@ final class UICheck {
             check.defaults.removePersistentDomain(forName:check.suite)
             try? FileManager.default.removeItem(at:check.output)
         }
+        for invalid in ["", "/file", "foo/../file", "a//file", ".cache", "%2e%2e", "a\\b"] {
+            precondition(!SpeechPackage.Asset.safe(invalid))
+        }
+        let store = SpeechStore(root: check.output, legacy: false)
+        let other = check.output.appendingPathComponent("untouched")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: false)
+        try FileManager.default.createSymbolicLink(at: store.managed(.tiny), withDestinationURL: other)
+        precondition(!store.safe(store.managed(.tiny)))
+        precondition((try? store.remove(.tiny)) == nil && FileManager.default.fileExists(atPath: other.path))
+        for package in [SpeechPackage.parakeet, .vocabulary] {
+            let folder = other.appendingPathComponent(package.rawValue)
+            for asset in package.assets {
+                let path = folder.appendingPathComponent(asset.path)
+                try FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data([1]).write(to: path)
+            }
+            precondition(store.usableShared(package, at: folder))
+            let weight = package.assets.first { $0.path.hasSuffix("/weights/weight.bin") }!
+            try FileManager.default.removeItem(at: folder.appendingPathComponent(weight.path))
+            precondition(!store.usableShared(package, at: folder))
+        }
+        let sample = other.appendingPathComponent("file")
+        try Data("abc".utf8).write(to: sample)
+        try SpeechStore.validate(sample, count: 3, sha: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        precondition((try? SpeechStore.validate(sample, count: 3, sha: "bad")) == nil)
         let legacy = #"{"model":"gpt-6-luna","enabled":false,"fast":true,"decide":true,"prompt":"Original"}"#
         check.defaults.set(Data(legacy.utf8),forKey:"editing")
         check.defaults.set(true,forKey:"hasKey")
         let app = DictationApp(check:check)
+        precondition(app.localModel == .parakeet && app.useCustomWords && app.hasKey)
+        app.defaults.set(SpeechPackage.tiny.rawValue, forKey: "speechModel")
+        app.wordsBinding.wrappedValue = false
+        let restoredApp = DictationApp(check: check)
+        precondition(restoredApp.localModel == .tiny && !restoredApp.useCustomWords && restoredApp.hasKey)
         app.editOptions = app.savedEdit
         let cloud = Cloud(key:"fixture",allowed:{ false })
         func payload() throws -> Cloud.JSON { try cloud.editPayload("Synthetic",settings:app.savedEdit) }
@@ -226,7 +256,22 @@ final class UICheck {
             try await Task.sleep(for: .milliseconds(450))
             print("AX=\(AXIsProcessTrusted()) post=\(CGPreflightPostEventAccess()) local=\(LocalSpeech.installed)")
             guard let history = app.history else { throw Failure("History") }
-            if CommandLine.arguments.last == "insertion-help" {
+            if CommandLine.arguments.last?.hasPrefix("asr") == true {
+                defer { defaults.removePersistentDomain(forName: suite) }
+                try await exerciseASR(app, history)
+                print("PASS local ASR")
+            } else if CommandLine.arguments.last == "migration" {
+                defer { defaults.removePersistentDomain(forName: suite) }
+                guard let row = history.rows.first else { throw Failure("Missing synthetic history") }
+                try require(history.limit == 137 && app.offline && app.localModel == .parakeet && app.useCustomWords,
+                            "Legacy settings and local defaults")
+                try require(app.words == ["VectorNotes"] && row.text == "Synthetic note" && row.manual == "Edited note"
+                            && row.source == "Parakeet Ultra" && FileManager.default.fileExists(atPath: history.audio(row.id).path),
+                            "Retained words, text, edit and recording")
+                app.openPreferences()
+                try await screenshot(app, "upgrade")
+                print("PASS legacy offline, vocabulary, history limit, transcript, edit and audio")
+            } else if CommandLine.arguments.last == "insertion-help" {
                 defer { defaults.removePersistentDomain(forName:suite) }
                 try await exerciseInsertionHelp(app)
                 print("PASS insertion help UI")
@@ -961,6 +1006,128 @@ final class UICheck {
         try require(app.active == nil,"Menu cancellation with Esc bound")
         try menu(app,"Удержание · Esc…")
         print("PASS hold Esc and menu cancellation")
+    }
+
+    @MainActor private func exerciseASR(_ app: DictationApp, _ history: History) async throws {
+        let window = app.home!
+        func press(_ name: String, _ element: AnyObject) -> Bool {
+            if element.accessibilityIdentifier?() == name { return element.accessibilityPerformPress?() == true }
+            return (element.accessibilityChildren?() ?? []).contains { press(name, $0 as AnyObject) }
+        }
+        func click(_ name: String) async throws {
+            try require(press(name, window), "Press " + name)
+            try await Task.sleep(for: .milliseconds(280))
+        }
+        func install(_ model: SpeechPackage) async throws {
+            try await click("download-" + model.rawValue)
+            for _ in 0..<1000 {
+                if app.setup == nil || app.downloadPercent > 0 { break }
+                try await Task.sleep(for: .milliseconds(80))
+            }
+            try await screenshot(app, "loading-" + model.rawValue)
+            await app.setup?.value
+            try require(LocalSpeech.store.location(model) != nil, "Install " + model.name)
+            print("Installed", model.name)
+            fflush(stdout)
+        }
+        func bench(_ model: SpeechPackage) async throws {
+            try require(app.localModel == model && app.offline, "Local only")
+            let clips = try FileManager.default.contentsOfDirectory(at: fixtures, includingPropertiesForKeys: nil)
+                .filter { $0.pathExtension == "m4a" }.sorted { $0.path < $1.path }
+            try require(clips.count == 12, "Expected 12 AAC fixtures")
+            for hints in [false, true] {
+                app.wordsBinding.wrappedValue = hints
+                try require(app.useCustomWords == hints, "Word toggle")
+                for clip in clips {
+                    let entry = Entry(id: UUID(), date: Date())
+                    try FileManager.default.copyItem(at: clip, to: history.audio(entry.id))
+                    try history.save(entry)
+                    app.retry(entry)
+                    await app.task?.value
+                    guard let row = history.rows.first(where: { $0.id == entry.id }),
+                          row.source == model.name, let result = row.text else { throw Failure("No local result " + clip.lastPathComponent) }
+                    print("ASR", model.rawValue, hints, clip.deletingPathExtension().lastPathComponent,
+                          row.recognitionMS ?? -1, result, separator: "\t")
+                    fflush(stdout)
+                    if hints && ["ru1","ru3","ru4","en1","en4","mixed4"].contains(clip.deletingPathExtension().lastPathComponent) {
+                        let tokens = result.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)
+                        try require(Set(tokens).isDisjoint(with: app.words.map { $0.lowercased() }), "False vocabulary insertion")
+                    }
+                }
+            }
+        }
+        guard !LocalSpeech.store.legacy else { throw Failure("Shared cache in test") }
+        Language.russian = false
+        app.finishIntro()
+        app.openPreferences()
+        var requests = 0
+        transport = { _ in requests += 1; throw URLError(.cannotConnectToHost) }
+        defaults.set(true, forKey: "hasKey")
+        func checkFallback(_ model: SpeechPackage) async throws {
+            try require(requests == 0, "Offline request")
+            guard let example = history.rows.first else { throw Failure("Missing example") }
+            app.offlineBinding.wrappedValue = false
+            app.retry(example)
+            await app.task?.value
+            let row = history.rows.first { $0.id == example.id }
+            try require(requests == 1 && row?.fallback == true && row?.source == model.name, "Local fallback")
+            print("PASS offline and simulated network failure", model.name)
+            requests = 0
+            app.offlineBinding.wrappedValue = true
+        }
+        app.offlineBinding.wrappedValue = true
+        window.setContentSize(NSSize(width: 930, height: 1040))
+        window.appearance = NSAppearance(named: .aqua)
+        for word in ["Захарова","Kubernetes","Linnea","Docker","GitHub","Сосновка","Dockyard"] {
+            try app.dictionary?.update(nil, value: word)
+        }
+        app.words = app.dictionary?.terms ?? []
+        try await screenshot(app, "light-closed")
+        try await click("local-models")
+        try await screenshot(app, "light-expanded")
+        if CommandLine.arguments.last != "asr-parakeet" {
+            try await click("download-tiny")
+            try await click("cancel-model")
+            await app.setup?.value
+            try require(!app.localReady, "Cancellation")
+            try await install(.tiny)
+            try await screenshot(app, "light-selected")
+            try await bench(.tiny)
+            try await checkFallback(.tiny)
+            window.appearance = NSAppearance(named: .darkAqua)
+            try await screenshot(app, "dark-selected")
+            try await click("local-models")
+            try await screenshot(app, "dark-closed")
+            if CommandLine.arguments.last == "asr-tiny" { return }
+            try await click("local-models")
+        }
+        window.appearance = NSAppearance(named: .darkAqua)
+        try await install(.parakeet)
+        try await click("choose-parakeet")
+        try await install(.vocabulary)
+        try await screenshot(app, "dark-expanded")
+        try await bench(.parakeet)
+        try require(requests == 0, "Offline request")
+        try require(await LocalSpeech.shared.scoringRuns == 12, "CTC rescoring")
+        try await checkFallback(.parakeet)
+        if CommandLine.arguments.last == "asr-parakeet" { return }
+        try await click("choose-tiny")
+        try await click("local-models")
+        try await screenshot(app, "dark-closed")
+        try require(app.offline && app.localModel == .tiny, "Reversible choice")
+        app.changePackage(.tiny, remove: true)
+        await app.setup?.value
+        try require(app.offline && app.localModel == .parakeet && app.localReady && app.words.count == 7, "Removal selection")
+        try await screenshot(app, "dark-after-removal")
+        try await click("local-models")
+        try await install(.tiny)
+        try await click("choose-tiny")
+        app.changePackage(.parakeet, remove: true)
+        await app.setup?.value
+        try require(app.localModel == .tiny && app.showVocabularyPackage && !LocalSpeech.installed, "Orphaned CTC")
+        app.changePackage(.vocabulary, remove: true)
+        await app.setup?.value
+        try require(!app.showVocabularyPackage && app.localReady && app.offline, "Independent CTC removal")
     }
 
     @MainActor private func exerciseInsertionHelp(_ app: DictationApp) async throws {

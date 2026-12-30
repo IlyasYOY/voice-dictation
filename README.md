@@ -3,7 +3,7 @@
 [![Android checks](https://github.com/IlyasYOY/voice-dictation/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/IlyasYOY/voice-dictation/actions/workflows/android.yml)
 [![macOS checks](https://github.com/IlyasYOY/voice-dictation/actions/workflows/macos.yml/badge.svg?branch=main)](https://github.com/IlyasYOY/voice-dictation/actions/workflows/macos.yml)
 
-Dictate into a supported text field or keep a voice note for later. Both native apps record locally and offer on-device transcription with Parakeet Ultra. Add your own OpenAI API key for cloud transcription and optional editing. You can always return to the original recording and transcript.
+Dictate into a supported text field or keep a voice note for later. Both native apps record locally and offer on-device transcription with Parakeet Ultra or Telegram TinyASR. Add your own OpenAI API key for cloud transcription and optional editing. You can always return to the original recording and transcript.
 
 <table>
 <tr><th>Android</th><th>macOS</th></tr>
@@ -19,7 +19,7 @@ Dictate into a supported text field or keep a voice note for later. Both native 
 
 **[Android](android/README.md)** · Download `voice-dictation.apk` from [Releases](https://github.com/IlyasYOY/voice-dictation/releases/latest). Check the SHA-256 and signing certificate against the release metadata. Install the APK, allow microphone access and tap the dictation control to start and stop. Back up anything you need before changing signing identities. Uninstalling deletes local data.
 
-**[macOS](macos/README.md)** · On Apple Silicon, install with Homebrew or download the signed DMG from the [macOS release](https://github.com/IlyasYOY/voice-dictation/releases/tag/macos-v0.1.1). The macOS releases are locally signed, not Apple-notarized; macOS may reject them. If replacing a manual installation, [back it up and follow the migration guide](macos/RELEASE.md#safely-migrate-a-manually-installed-copy). Set a shortcut in Settings. For optional automatic insertion, open **Set up automatic insertion**. In System Settings → Privacy & Security, select **System & App Protection Override** on macOS 27.3 or later and **Accessibility** on earlier versions. If offered, use [Choose Apps](https://support.apple.com/en-us/149699) for just the editors you need. If macOS blocks field access or ⌘V, copy the result from History.
+**[macOS](macos/README.md)** · On Apple Silicon, install with Homebrew or download the signed DMG from the [macOS release](https://github.com/IlyasYOY/voice-dictation/releases?q=macos-v). The macOS releases are locally signed, not Apple-notarized; macOS may reject them. If replacing a manual installation, [back it up and follow the migration guide](macos/RELEASE.md#safely-migrate-a-manually-installed-copy). Set a shortcut in Settings. For optional automatic insertion, open **Set up automatic insertion**. In System Settings → Privacy & Security, select **System & App Protection Override** on macOS 27.3 or later and **Accessibility** on earlier versions. If offered, use [Choose Apps](https://support.apple.com/en-us/149699) for just the editors you need. If macOS blocks field access or ⌘V, copy the result from History.
 
 ```bash
 brew tap ilyasyoy/voice-dictation https://github.com/IlyasYOY/voice-dictation.git
@@ -28,7 +28,7 @@ brew install --cask --require-sha ilyasyoy/voice-dictation/voice-dictation
 
 Build from source if a downloaded build cannot be run. For a development ZIP, run [macOS checks on main](https://github.com/IlyasYOY/voice-dictation/actions/workflows/macos.yml?query=branch%3Amain).
 
-For offline use, download the model in Settings and select **Offline** on Android or **Only on Mac** on macOS. A model download needs a connection. With cloud recognition enabled, audio and vocabulary can leave your device when you stop. Optional editing may incur additional API charges. See [Privacy](PRIVACY.md) before dictating sensitive material.
+For offline use, expand the local model in **Settings → Recognition**. Download a model, select it and select **Offline** on Android or **Only on Mac** on macOS. A model download needs a connection. With cloud recognition enabled, audio and vocabulary can leave your device when you stop. Optional editing may incur additional API charges. See [Privacy](PRIVACY.md) before dictating sensitive material.
 
 ## Compare the clients
 
@@ -38,7 +38,7 @@ For offline use, download the model in Settings and select **Offline** on Androi
 | Native UI | Kotlin, Jetpack Compose | Swift, AppKit and SwiftUI |
 | Record anywhere | Floating control beside the keyboard | Hold or toggle shortcuts, pinnable floating control, optional menu bar panel |
 | Insert text | Android 13+, eligible input connection and collapsed caret | Accessibility or temporary paste with clipboard restoration, optional replacement of unchanged selection |
-| Local recognition | Parakeet Ultra via sherpa-onnx | Parakeet Ultra via FluidAudio and Core ML |
+| Local recognition | Parakeet Ultra via sherpa-onnx, TinyASR on ARM64 | Parakeet Ultra via FluidAudio and Core ML, TinyASR |
 | Cloud | OpenAI transcription and optional editing | OpenAI transcription and optional editing |
 | Library | Playback, history, vocabulary and statistics | Playback, history, vocabulary and statistics |
 | Desktop or home screen | Three launcher widgets | Dock and optional menu bar controls |
@@ -47,7 +47,7 @@ History, credentials and preferences stay separate on each device. Insertion dep
 
 ## Build and test
 
-From the repository root, run the command for your platform.
+Both clients build the pinned TinyASR Rust library. See [native prerequisites](docs/toolchain.md) and the [synthetic speech test](tools/asr/README.md). Run the check for your platform from the repository root.
 
 | Client | Command | Prerequisites |
 |---|---|---|

@@ -35,7 +35,7 @@ internal class HistoryViewModel(application: Application) : AndroidViewModel(app
     private val mutableReplayFailure = MutableStateFlow<String?>(null)
     val replayFailure = mutableReplayFailure.asStateFlow()
     val localOnly = OpenAiMode.get(application).localOnly
-    val offlineModel = io.github.ilyasyoy.voicedictation.offline.ParakeetModel.get(application).state
+    val offlineModel = io.github.ilyasyoy.voicedictation.offline.LocalModels.get(application).state
     fun process(id: String) {
         if (localOnly.value) return
         if (processingJob[id]?.isActive == true) return

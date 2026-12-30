@@ -4,7 +4,7 @@ The clients share the product and test inputs. Each owns its capture, persistenc
 
 ## macOS
 
-The [Swift client](../macos/README.md) combines AppKit window and shortcut handling with SwiftUI panels. Local capture writes M4A and a temporary PCM recovery file. History also stores interrupted work. Recognition chooses FluidAudio on Apple Silicon or the configured OpenAI client. Cloud editing runs after durable transcription. The captured editor is revalidated once the result is ready. Temporary paste and direct Accessibility insertion share the single-attempt policy. See [compatibility](../macos/PARITY.md).
+The [Swift client](../macos/README.md) combines AppKit window and shortcut handling with SwiftUI panels. Local capture writes M4A and a temporary PCM recovery file. History also stores interrupted work. Local recognition uses FluidAudio or TinyASR on Apple Silicon. The selected local model also handles eligible fallback from the configured OpenAI client. Cloud editing runs after durable transcription. The captured editor is revalidated once the result is ready. Temporary paste and direct Accessibility insertion share the single-attempt policy. See [compatibility](../macos/PARITY.md).
 
 ## Android
 

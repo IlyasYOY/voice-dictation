@@ -38,6 +38,7 @@ class RoutingTest(unittest.TestCase):
         self.assertEqual(self.plans([b"android/app/ui.kt", ci.CASK]), ("test", "test"))
         self.assertEqual(self.plans([b"android/ui.kt", b"macos/Tool.swift"]), ("test", "test"))
         for path in [b".github/workflows/macos.yml", b".github/ci.py", b"LICENSE",
+                     b"android/native/Sources/CTiny/CTiny.c", b"android/native/build.sh", b"android/app/src/main/assets/licenses/Silero-MIT.txt",
                      b"THIRD_PARTY_NOTICES.md", b"release/controller.py", b"unknown", *ci.REFERENCE]:
             with self.subTest(path=path):
                 self.assertEqual(self.plans([path]), ("test", "test"))

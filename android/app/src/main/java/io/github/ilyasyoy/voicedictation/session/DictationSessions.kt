@@ -4,7 +4,7 @@ import io.github.ilyasyoy.voicedictation.diagnostics.*
 
 import android.content.Context
 import android.net.ConnectivityManager
-import io.github.ilyasyoy.voicedictation.offline.ParakeetModel
+import io.github.ilyasyoy.voicedictation.offline.LocalModels
 import java.io.File
 import io.github.ilyasyoy.voicedictation.data.*
 import kotlinx.coroutines.CoroutineScope
@@ -46,13 +46,13 @@ internal object DictationSessions {
                editorContext: suspend () -> String? = { null }): DictationSession {
         val app = context.applicationContext
         prepare(app)
-        val offline = ParakeetModel.get(app)
+        val offline = LocalModels.get(app)
         return DictationSession(scope, DeferredAudioRecorder {prepare(app);AndroidAudioRecorder(app)}, fileTranscriber ?: fileTranscription(app),
             keyStore ?: keys(app),
             StoredRecordingRetention({AndroidRecordingStorage.repository(app)},mainDraft),
             processingSettings = { TextProcessingPreferences(app).read() },
             localTranscriber = if (fileTranscriber == null) ({ audio ->
-                offline.transcribe(audio, AndroidVocabularyStorage.repository(app).snapshot())
+                offline.transcribe(audio) { AndroidVocabularyStorage.repository(app).snapshot() }
             }) else null,
             localReady = { fileTranscriber == null && offline.ready },
             textProcessor = textProcessing(app),
@@ -70,7 +70,7 @@ internal object DictationSessions {
         context.getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
 
     suspend fun transcribeRetainedWithFallback(context: Context, audio: File): RoutedTranscript {
-        val offline = ParakeetModel.get(context)
+        val offline = LocalModels.get(context)
         val localOnly = OpenAiMode.get(context).localOnly.value
         val key = if (localOnly) null else keys(context).load()
         return routeTranscription(key != null && hasNetwork(context), offline.ready, cloudDeadlineMillis(audio),
@@ -78,7 +78,7 @@ internal object DictationSessions {
                 if (!hasNetwork(context)) throw java.net.NoRouteToHostException()
                 fileTranscription(context).transcribe(audio, key ?: throw MissingSavedKey())
             },
-            local = { offline.transcribe(audio, AndroidVocabularyStorage.repository(context).snapshot()) }, localOnly = localOnly)
+            local = { offline.transcribe(audio) { AndroidVocabularyStorage.repository(context).snapshot() } }, localOnly = localOnly)
     }
 
     suspend fun transcribeRetained(context: Context, audio: File): String {

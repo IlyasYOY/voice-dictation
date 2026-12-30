@@ -49,7 +49,7 @@ struct InsertionHelp: View {
     @ObservedObject var app: DictationApp
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colors
-    @State private var openFailed = false
+    @ViewState private var openFailed = false
     private var guide: InsertionGuide { app.insertionGuide }
 
     var body: some View {

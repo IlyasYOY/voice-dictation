@@ -45,7 +45,7 @@ internal suspend fun recognizeWithParakeet(model: File, audio: File, words: List
 }
 
 /** Decode the retained AAC file directly. Keep at most about twenty seconds of PCM in memory. */
-private suspend fun decodeAudio(audio: File, consume: (FloatArray, Int) -> Unit) {
+internal suspend fun decodeAudio(audio: File, consume: (FloatArray, Int) -> Unit) {
     val extractor = MediaExtractor()
     try {
         extractor.setDataSource(audio.absolutePath)

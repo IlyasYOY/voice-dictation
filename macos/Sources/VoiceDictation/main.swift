@@ -75,7 +75,11 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
     var history: History?
     var recording: Recording?
     var task: Task<Void, Never>?
-    var setup: Task<Void, Never>?
+    @Published var setup: Task<Void, Never>?
+    @Published var installing: SpeechPackage?
+    @Published var downloadPercent = 0
+    @Published var failedPackage: SpeechPackage?
+    var downloadID = UUID()
     var active: Entry?
     var generation = UUID()
     var insertionMode: InsertionMode {
@@ -306,9 +310,7 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
             entry.isEnabled = active == nil
             menu.addItem(entry)
         }
-        let model = item(LocalSpeech.installed ? tr("Parakeet Ultra · на Mac","Parakeet Ultra · on Mac") : tr("Скачать Parakeet Ultra…","Download Parakeet Ultra…"), #selector(downloadModel))
-        model.isEnabled = !LocalSpeech.installed && active == nil && setup == nil
-        menu.addItem(model)
+        menu.addItem(item(localModel.name + "…", #selector(openPreferences)))
         let word = item(tr("Одно слово внутри текста — со строчной и без точки","Lowercase a single word inside text and drop its period"), #selector(toggleWord))
         word.state = defaults.bool(forKey: "inlineWord") ? .on : .off
         word.isEnabled = active == nil
@@ -392,23 +394,6 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
         openMain()
         showingInsertionHelp = true
     }
-    @objc func downloadModel() {
-        guard setup == nil, active == nil else { return }
-        guard !LocalSpeech.installed else { flash(tr("Parakeet Ultra уже скачана","Parakeet Ultra is already installed")); return }
-        let alert = NSAlert()
-        alert.messageText = tr("Скачать Parakeet Ultra?","Download Parakeet Ultra?")
-        alert.informativeText = tr("Около 630 МБ. Скачивается только модель; аудио и текст не отправляются.","About 630 MB. Only the model is downloaded. Audio and text stay on this device.")
-        alert.addButton(withTitle: tr("Скачать","Download")); alert.addButton(withTitle: tr("Отмена","Cancel"))
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        clearNotice()
-        dot.show(tr("Загрузка модели…","Downloading model…"))
-        setup = Task { @MainActor [weak self] in
-            guard let self else { return }
-            defer { self.setup = nil; self.rebuildMenu() }
-            do { try await LocalSpeech.download(); self.flash(tr("Parakeet Ultra готова","Parakeet Ultra is ready")) }
-            catch { self.flash(tr("Не удалось скачать модель","Could not download model")) }
-        }
-    }
     @objc func copyEntry(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String,
               let id = UUID(uuidString: raw), let text = history?.rows.first(where: { $0.id == id })?.result else { return }
@@ -486,6 +471,7 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
     @objc func toggle() {
         guard !stopInProgress, !requestingMic else { return }
         if recording != nil { stop(); return }
+        if let downloadLabel { flash(downloadLabel); return }
         guard active == nil, setup == nil, unsaved == nil else { return }
         guard history != nil else { flash(tr("История недоступна","History unavailable")); return }
         cancelShortcutCapture()
@@ -619,60 +605,81 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
 
 actor LocalSpeech {
     static let shared = LocalSpeech()
-    static let directory = AsrModels.defaultCacheDirectory(for: .ultra)
-    static var installed: Bool { AsrModels.modelsExist(at: directory, version: .ultra) }
+    static let store = SpeechStore.live
+    static var installed: Bool { store.location(.parakeet) != nil }
     static func download() async throws {
-        _ = try await AsrModels.download(to: directory, version: .ultra)
+        try await store.install(.parakeet) { _ in }
         _ = try await shared.warm()
     }
-
-    func uninstall() throws {
-        guard !busy, Self.installed, Self.directory.deletingLastPathComponent().lastPathComponent == "Models",
-              Self.directory.lastPathComponent.lowercased().contains("ultra") else { throw CloudError.noModel }
-        manager = nil
-        try FileManager.default.trashItem(at:Self.directory,resultingItemURL:nil)
+    func uninstall(_ package: SpeechPackage) throws {
+        guard !busy else { throw CloudError.noModel }
+        if package == .parakeet { manager = nil }
+        if package == .vocabulary { ctc = nil }
+        try Self.store.remove(package)
     }
     private var manager: AsrManager?
     private var busy = false
     private func warm() throws -> AsrManager {
         if let manager { return manager }
         // loadLocal does not download, even for an incomplete/corrupt cache.
-        let models = try AsrModels.loadLocal(from: Self.directory, version: .ultra)
+        guard let directory = Self.store.location(.parakeet) else { throw CloudError.noModel }
+        let models = try AsrModels.loadLocal(from: directory, version: .ultra)
         let asr = AsrManager(models: models)
         manager = asr
         return asr
     }
-    static let boostDirectory = CtcModels.defaultCacheDirectory()
-    static var boostingReady: Bool {
-        CtcModels.modelsExist(at:boostDirectory) &&
-        FileManager.default.fileExists(atPath:boostDirectory.appendingPathComponent("tokenizer.json").path)
-    }
+    static var boostDirectory: URL { store.location(.vocabulary) ?? store.managed(.vocabulary) }
+    static var boostingReady: Bool { store.location(.vocabulary) != nil }
     private(set) var scoringRuns = 0
     private var ctc:CtcModels?
-    func transcribe(_ file: URL, words:[String] = []) async throws -> String {
+    func transcribe(_ file: URL, words:[String] = [], model: SpeechPackage = .parakeet) async throws -> String {
         guard !busy else { throw CancellationError() }
         busy = true
         defer { busy = false }
+        if model == .tiny {
+            manager = nil
+            ctc = nil
+            guard let folder = Self.store.location(.tiny) else { throw CloudError.noModel }
+            return try TinySpeech.transcribe(file, folder: folder, words: words)
+        }
         let asr = try warm()
         var state = try TdtDecoderState()
         let result = try await asr.transcribe(file, decoderState:&state)
-        guard !words.isEmpty, Self.boostingReady, let timing = result.tokenTimings, !timing.isEmpty else { return result.text }
+        // CTC 110M has no Cyrillic pieces. Avoid scoring partially encoded
+        // terms or using the acoustic rescue pass to replace unrelated words.
+        let supported = words.filter { term in
+            term.utf8.allSatisfy { $0 < 128 } && term.contains(where: { $0.isLetter })
+        }
+        guard !supported.isEmpty, Self.boostingReady, let timing = result.tokenTimings, !timing.isEmpty else { return result.text }
         try Task.checkCancellation()
         do {
             if ctc == nil { ctc = try await CtcModels.loadDirect(from:Self.boostDirectory) }
             guard let ctc else { return result.text }
             let tokenizer = try await CtcTokenizer.load(from:Self.boostDirectory)
-            let terms = words.compactMap { text -> CustomVocabularyTerm? in
+            let terms = supported.compactMap { text -> CustomVocabularyTerm? in
                 let tokens = tokenizer.encode(text)
                 return tokens.isEmpty ? nil : CustomVocabularyTerm(text:text,ctcTokenIds:tokens)
             }
             guard !terms.isEmpty else { return result.text }
-            let session = try await VocabularyBoostingSession(vocabulary:CustomVocabularyContext(terms:terms),ctcModels:ctc)
+            // VocabularyBoostingSession always reopens the shared tokenizer. Use
+            // its public components with the actual folder and conservative matching.
+            let vocabulary = CustomVocabularyContext(terms: terms)
+            let spotter = CtcKeywordSpotter(models: ctc, blankId: ctc.vocabulary.count)
+            let scorer = try await VocabularyRescorer.create(
+                spotter: spotter, vocabulary: vocabulary,
+                config: .init(shortTermCbwTaperPivot: 5, spotterRescueEnabled: false),
+                ctcModelDirectory: Self.boostDirectory)
+            let config = ContextBiasingConstants.rescorerConfig(forVocabSize: terms.count)
             try Task.checkCancellation()
-            let audio = try AudioConverter(sampleRate:16000).resampleAudioFile(file)
-            let rescored = await session.rescore(text:result.text,tokenTimings:timing,audioSamples:audio)
+            let audio = try AudioConverter(sampleRate: 16000).resampleAudioFile(file)
+            let evidence = try await spotter.spotKeywordsWithLogProbs(audioSamples: audio,
+                                                                     customVocabulary: vocabulary, minScore: nil)
+            guard !evidence.logProbs.isEmpty else { return result.text }
+            let rescored = scorer.ctcTokenRescore(transcript: result.text, tokenTimings: timing,
+                logProbs: evidence.logProbs, frameDuration: evidence.frameDuration, cbw: config.cbw,
+                marginSeconds: 0.5, minSimilarity: max(0.8, config.minSimilarity, vocabulary.minSimilarity))
             scoringRuns += 1
-            return rescored?.text ?? result.text
+            return rescored.wasModified ? rescored.text : result.text
         } catch {
             try Task.checkCancellation()
             return result.text
@@ -821,7 +828,7 @@ if CommandLine.arguments.dropFirst().first == "--check-access" {
 } else if CommandLine.arguments.dropFirst().first == "--download-vocabulary-model" {
     Task {
         do {
-            _ = try await CtcModels.download()
+            try await LocalSpeech.store.install(.vocabulary) { _ in }
             guard LocalSpeech.boostingReady else { throw CloudError.noModel }
             _ = try await CtcModels.loadDirect(from:LocalSpeech.boostDirectory)
             print("Parakeet CTC ready")

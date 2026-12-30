@@ -186,8 +186,6 @@
     <string name="diagnostics_saving">Сохранение…</string>
     <string name="diagnostics_saved">Логи сохранены. Приложите ZIP к описанию ошибки.</string>
     <string name="diagnostics_failed">Не удалось сохранить логи. Выберите другое место.</string>
-    <string name="offline_model_name">Parakeet Ultra</string>
-    <string name="offline_model_missing">Не скачана · около %1$d МБ</string>
     <string name="offline_model_progress">Скачивание… %1$d%%</string>
     <string name="offline_model_failed">Не удалось скачать модель</string>
     <string name="offline_model_no_space">Не хватает места для скачивания модели</string>
@@ -218,7 +216,7 @@
     <string name="settings_support">Поддержка</string>
     <string name="settings_version">Версия %1$s</string>
     <string name="floating_saved_audio">Сохранённые записи</string>
-    <string name="offline_model_remove_note">Для офлайн-распознавания нужно будет заново скачать Parakeet Ultra. Записи останутся в истории.</string>
+    <string name="offline_model_remove_note">Удалить %1$s? Записи, словарь и режим распознавания сохранятся.</string>
     <string name="offline_model_remove_confirm">Удалить</string>
     <string name="text_processing_only_when_needed">Только при необходимости</string>
     <string name="text_processing_only_when_needed_hint">OpenAI ищет явные самоисправления, сбившиеся фразы и слова-паразиты. Запустить свой промпт вручную можно в истории.</string>
@@ -254,8 +252,8 @@
     <string name="stats_not_measured">—</string>
     <string name="stats_unavailable">История недоступна</string>
     <string name="stats_openai">OpenAI</string>
-    <string name="stats_parakeet">Parakeet</string>
-    <string name="stats_fallback">OpenAI → Parakeet</string>
+    <string name="stats_parakeet">На устройстве</string>
+    <string name="stats_fallback">OpenAI → локально</string>
     <string name="words_select">Выбрать</string>
     <string name="words_select_all">Выбрать все</string>
     <string name="words_selected_count">Выбрано: %1$s</string>
@@ -267,4 +265,16 @@
     <string name="words_import_added">Добавлено слов: %1$s</string>
     <string name="words_export_done">Словарь экспортирован</string>
     <string name="words_file_error">Не удалось прочитать или записать файл словаря. Выберите текстовый файл UTF-8.</string>
+    <string name="asr_not_ready">Не загружена</string>
+    <string name="asr_details">Подробности</string>
+    <string name="asr_more">Действия с %1$s</string>
+    <string name="asr_words">Использовать словарь</string>
+    <string name="asr_choose">Выбрать %1$s</string>
+    <string name="asr_disk">На диске · %1$,d байт</string>
+    <string name="asr_transfer">Загрузка · %1$,d байт</string>
+    <string name="asr_tiny_locale">Альтернативная модель · RU, EN, UK. Один язык на фрагмент. Без испанского.</string>
+    <string name="asr_wer_note">¹ WER на 12 синтетических фразах. Меньше — лучше.</string>
+    <string name="asr_wer_groups">4 ошибки на 66 слов · RU 0% · EN 8% · смешанные 8,7%</string>
+    <string name="asr_recall">Словарь · найдено %1$d/6, ложных срабатываний 0/6.</string>
+    <string name="asr_speed">Эмулятор API 37 · пик RSS приложения %1$d МиБ · медиана %2$d мс · RTF %3$s со словарём.</string>
 </resources>

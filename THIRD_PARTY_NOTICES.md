@@ -21,6 +21,19 @@ Before each release, inspect the resolved `releaseRuntimeClasspath` and relevant
 
 ## macOS
 
-The Apple Silicon build uses [FluidAudio 0.17.3](https://github.com/FluidInference/FluidAudio/tree/a6b826ce9a09028fc685a4b32a8927ec920c3188) under Apache-2.0. The ASR build patches its package manifest to omit the optional NeMo text processing binary. The library source is unchanged. The packaged app carries the project license, FluidAudio license and upstream third-party notices under Contents/Resources/Licenses. Upstream notices also cover optional components.
+The Apple Silicon build uses [FluidAudio 0.17.3](https://github.com/FluidInference/FluidAudio/tree/a6b826ce9a09028fc685a4b32a8927ec920c3188) under Apache-2.0. The ASR build patches its package manifest to omit the optional NeMo text processing binary. Voice Dictation also disables FluidAudio AppLogger output to prevent diagnostic messages from exposing dictation, samples and vocabulary. The packaged app carries the project license, FluidAudio license and upstream third-party notices under Contents/Resources/Licenses. Upstream notices also cover optional components.
 
-The Core ML versions of Parakeet Ultra and the optional Parakeet CTC vocabulary model download separately through FluidAudio. No model weights or test recordings ship in the ZIP. See the [FluidAudio model catalogue](https://github.com/FluidInference/FluidAudio/tree/v0.17.3) and each model card for applicable terms.
+The app separately downloads the pinned Core ML [Parakeet Ultra](https://huggingface.co/FluidInference/parakeet-ultra-coreml/tree/95eaa59a39d4394f047a4dc5cce480388a60d1b6) and optional [Parakeet CTC vocabulary model](https://huggingface.co/FluidInference/parakeet-ctc-110m-coreml/tree/accdafd8cf8a2ff1cabe3c11e54416b405d409aa) for use with FluidAudio. No model weights or test recordings ship in the ZIP. See the [FluidAudio model catalogue](https://github.com/FluidInference/FluidAudio/tree/v0.17.3) and each model card for applicable terms.
+
+## TinyASR (both clients)
+
+[TinyASR and TinyLID](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84)
+by dkaraush and contributors, Apache-2.0. The unmodified Rust library at that commit
+has no third-party Cargo dependencies. It links the Rust standard library
+(The Rust Project Contributors, Apache-2.0 OR MIT). Both apps carry the Apache
+text, Rust notices and the MIT notice for Silero VAD.
+
+[Telegram model files](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239)
+download separately. TinyASR en-ru-uk and TinyLID are Apache-2.0.
+[Silero VAD](https://github.com/snakers4/silero-vad) is MIT, copyright
+2020-present Silero Team. Gzip decompression leaves the model contents unchanged.

@@ -10,7 +10,7 @@ enum CloudError: Error {
     var message: String {
         switch self {
         case .key: return tr("Проверь ключ OpenAI","Check your OpenAI key")
-        case .noModel: return tr("Аудио сохранено · скачай Parakeet Ultra","Audio saved · download Parakeet Ultra")
+        case .noModel: return tr("Аудио сохранено · скачай локальную модель","Audio saved · download a local model")
         case .disabled: return tr("Нет доступа к облаку в офлайн-режиме","No cloud access while offline")
         case .tooLarge: return tr("Аудио сохранено · файл больше 24 МБ","Audio saved · file exceeds 24 MB")
         case .http(401,_): return tr("Проверь ключ OpenAI","Check your OpenAI key")
