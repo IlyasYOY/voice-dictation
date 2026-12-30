@@ -1,6 +1,6 @@
 cask "voice-dictation" do
-  version "0.1.5"
-  sha256 "e8ec4502bd095231ffc78b3aaa7fc7f87a4eb956ab10a0a1ce413e1ab24f0e1e"
+  version "0.1.6"
+  sha256 "0957a5f48b22895dceff1b81d03d35e76a933c5ba56bc6a495a1e0f3d3f6db5e"
 
   url "https://github.com/IlyasYOY/voice-dictation/releases/download/macos-v#{version}/Voice-Dictation-macOS-arm64.dmg"
   name "Voice Dictation"
