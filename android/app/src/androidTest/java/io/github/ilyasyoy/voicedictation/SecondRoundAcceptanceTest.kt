@@ -51,7 +51,9 @@ class SecondRoundAcceptanceTest {
     @Test fun unconfirmedInsertionAndDefiniteNetworkFailureNeverInterceptTheNextBubbleTap() {
         val base=instrumentation.targetContext
         var root: View?=null
-        val manager=object : WindowManager by base.getSystemService(WindowManager::class.java) {
+        val actualManager = base.getSystemService(WindowManager::class.java)
+        val manager=object : WindowManager by actualManager {
+            override fun getMaximumWindowMetrics(): android.view.WindowMetrics = actualManager.maximumWindowMetrics
             override fun addView(view: View,params: ViewGroup.LayoutParams) {root=view}
             override fun updateViewLayout(view: View,params: ViewGroup.LayoutParams) {root=view}
             override fun removeView(view: View)=Unit

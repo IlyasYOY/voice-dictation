@@ -53,6 +53,8 @@ class MainActivity : ComponentActivity() {
     private var navigationProblem by mutableStateOf(false)
     private val setupPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { setupPermissionReturned() }
     private var requestingPermission = false
+    private var historyRequest by mutableStateOf<HistoryNavigation.Request?>(null)
+    private var historyDelivery by mutableStateOf(0)
     private var foldingFeature by mutableStateOf<FoldingFeature?>(null)
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val requested = requestingPermission
@@ -63,6 +65,13 @@ class MainActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        historyDelivery = savedInstanceState?.getInt("history_delivery") ?: 0
+        if (savedInstanceState != null) {
+            historyRequest = savedInstanceState.getString("history_request")?.let {
+                HistoryNavigation.Request(it, savedInstanceState.getString("history_recording"),
+                    savedInstanceState.getBoolean("history_play"))
+            }
+        } else acceptHistoryIntent(intent)
         Diagnostics.record(DiagnosticArea.MAIN, DiagnosticAction.START)
         enableEdgeToEdge()
         lifecycleScope.launch {
@@ -86,9 +95,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             VoiceDictationTheme {
                 var statsOpen by rememberSaveable { mutableStateOf(false) }
-                var historyOpen by rememberSaveable { mutableStateOf(false) }
+                var historyOpen by rememberSaveable { mutableStateOf(historyRequest != null) }
                 var settingsOpen by rememberSaveable { mutableStateOf(false) }
                 var offlineSettingsRequest by rememberSaveable { mutableStateOf(0) }
+                var appliedHistoryRequest by rememberSaveable { mutableStateOf<String?>(null) }
+                var handledHistorySelection by rememberSaveable { mutableStateOf<Int?>(null) }
                 val historyUi = rememberHistoryUiState()
                 val vocabularyFileActions = rememberVocabularyFileActions()
                 val historyController: HistoryViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
@@ -109,6 +120,23 @@ class MainActivity : ComponentActivity() {
                     refreshSetup()
                 }
                 LaunchedEffect(state.audioBusy) { if (state.audioBusy) historyOpen = false }
+                val request = historyRequest
+                val delivery = historyDelivery
+                LaunchedEffect(request, state.audioBusy) {
+                    if (request != null && request.token != appliedHistoryRequest && !state.audioBusy) {
+                        retainRetryRecording()
+                        statsOpen = false
+                        settingsOpen = false
+                        offlineSettingsRequest = 0
+                        historyUi.closeTransient()
+                        historyUi.wordsSelected = false
+                        historyOpen = true
+                        appliedHistoryRequest = request.token
+                    }
+                }
+                val selection = request?.recordingId?.takeIf {
+                    !state.audioBusy && request.token == appliedHistoryRequest && handledHistorySelection != delivery
+                }?.let { HistoryWidgetSelection(it, request.play, delivery) }
                 val recovery by RecordingRecovery.processOwned.state.collectAsStateWithLifecycle()
                 BackHandler(state.audioBusy || state.canRetry) { model.cancel() }
                 val showSetup = !statsOpen && setupUi.step != null && !state.audioBusy && !historyOpen
@@ -150,6 +178,7 @@ class MainActivity : ComponentActivity() {
                     onPasteKey = if (setupFlow != null) ({ historyOpen = false; pasteSetupKey(true) }) else null, pasteProblem = pasteProblem,
                     onSettingsVisibilityChanged = { settingsOpen = it; if (it) offlineSettingsRequest = 0 },
                     offlineSettingsRequest = offlineSettingsRequest,
+                    historyNavigationRequest = appliedHistoryRequest,
                     offlineModelReady = offlineModel.status == io.github.ilyasyoy.voicedictation.offline.ModelStatus.READY,
                     localOnly = localOnly, onLocalOnlyChanged = openAiMode::setLocalOnly,
                     cursorContextEnabled = cursorSetting.enabled,
@@ -166,6 +195,18 @@ class MainActivity : ComponentActivity() {
                     recovery = recovery, controller = historyController, ui = historyUi, embedded = true,
                     vocabularyFileActions = vocabularyFileActions,
                     sheetRegion = region, windowWidth = windowWidth, windowHeight = windowHeight,
+                    selection = selection,
+                    onSelectionShown = { shown ->
+                        if (shown.delivery == historyDelivery && handledHistorySelection != shown.delivery) {
+                            handledHistorySelection = shown.delivery
+                            val player = historyController.playback.state.value
+                            if (shown.play && !(player.id == shown.id && (player.playing || player.loading)) &&
+                                recovery.records.any { it.id == shown.id && it.status != io.github.ilyasyoy.voicedictation.data.SavedRecordingStatus.UPLOADING } &&
+                                runCatching { historyController.repository?.audio(shown.id)?.let { it.isFile && it.length() > 0 } == true }.getOrDefault(false)) {
+                                historyController.play(shown.id)
+                            }
+                        }
+                    },
                     onRecordsChanged = model::refreshDraft,
                     onOfflineSettings = { statsOpen = false; historyOpen = false; offlineSettingsRequest++ },
                     draft = HistoryDraft(state.text, model.draftSourceId(), state.text.isNotBlank() || model.draftSourceId() != null || state.phase == io.github.ilyasyoy.voicedictation.session.Phase.RESULT),
@@ -174,6 +215,27 @@ class MainActivity : ComponentActivity() {
                     onDraftClear = if (state.busy) null else model::clear)
                 })
             }
+        }
+    }
+    private fun acceptHistoryIntent(intent: Intent) {
+        HistoryNavigation.consume(intent)?.let {
+            historyDelivery++
+            historyRequest = it
+        }
+    }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // A history request is consumed separately and saved with its UI state. Keep
+        // the original launcher intent instead of replacing it with a one-shot token.
+        acceptHistoryIntent(intent)
+    }
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("history_delivery", historyDelivery)
+        historyRequest?.let {
+            outState.putString("history_request", it.token)
+            outState.putString("history_recording", it.recordingId)
+            outState.putBoolean("history_play", it.play)
         }
     }
     override fun onResume() {

@@ -50,36 +50,6 @@ internal data class HistoryDraft(val text: String, val sourceId: String?, val vi
 // Repository IDs are UUIDs; this reserved presentation ID only confirms deletion of old unlinked text.
 private const val SAVED_TEXT_DELETE_ID = "unlinked-text"
 
-/** Standalone floating recovery still uses the same host and message content. */
-@Composable
-internal fun RecordingHistorySheet(onDismiss: () -> Unit, onRecordsChanged: () -> Unit = {},
-    draft: HistoryDraft? = null, draftProblem: Boolean = false, onDraftEdit: ((String) -> Unit)? = null, onDraftClear: (() -> Unit)? = null,
-    selection: HistoryWidgetSelection? = null) {
-    val controller: HistoryViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-    val recovery by RecordingRecovery.processOwned.state.collectAsStateWithLifecycle()
-    HistoryPlaybackLifecycle(controller)
-    val ui = rememberHistoryUiState()
-    var handled by rememberSaveable { mutableStateOf<Int?>(null) }
-    val pending = selection?.takeUnless { it.delivery == handled }
-    LaunchedEffect(selection) {
-        if (pending != null) {
-            ui.closeTransient()
-            ui.wordsSelected = false
-        }
-    }
-    HistoryPresentation(false, true, onDismiss, recovery, controller, ui,
-        onRecordsChanged, draft, draftProblem, onDraftEdit, onDraftClear, selection = pending,
-        onSelectionShown = { request ->
-            handled = request.delivery
-            val player = controller.playback.state.value
-            if (request.play && !(player.id == request.id && (player.playing || player.loading)) &&
-                recovery.records.any { it.id == request.id && it.status != SavedRecordingStatus.UPLOADING } &&
-                runCatching { controller.repository?.audio(request.id)?.let { it.isFile && it.length() > 0 } == true }.getOrDefault(false)) {
-                controller.play(request.id)
-            }
-        })
-}
-
 @Composable
 internal fun HistoryPlaybackLifecycle(controller: HistoryViewModel) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle

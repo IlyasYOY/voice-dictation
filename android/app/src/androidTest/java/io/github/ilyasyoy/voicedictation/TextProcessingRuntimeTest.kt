@@ -388,7 +388,7 @@ class TextProcessingRuntimeTest {
         }
     }
 
-    @Test fun anotherHistoryActivityDoesNotAdvertiseCancellationForTheFirstOwnersRequest() {
+    @Test fun recoveryNavigationReusesHistoryOwnerAndPreservesItsInFlightRequest() {
         lateinit var id: String
         instrumentation.runOnMainSync { id = seed() }
         val response = CompletableDeferred<String>(); var calls = 0
@@ -400,31 +400,11 @@ class TextProcessingRuntimeTest {
             compose.onNodeWithTag("history_expand_$id").performScrollTo().performClick()
             compose.onNodeWithTag("process_text_$id").performScrollTo().performClick()
             compose.waitUntil(15_000) { calls == 1 }
-            // ActivityScenario's invoker adds CLEAR_TASK even to supplied intents. Launch through
-            // the real first Activity so its ViewModel and in-flight request remain alive.
-            main.onActivity { it.startActivity(android.content.Intent(it, SavedRecordingsActivity::class.java)) }
-            compose.waitUntil(15_000) {
-                var ready = false
-                instrumentation.runOnMainSync {
-                    ready = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
-                        .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).any { it is SavedRecordingsActivity }
-                }
-                ready
-            }
-            try {
-                assertEquals(TextProcessingStatus.PROCESSING, repository.record(id)!!.processingStatus)
-                compose.onNodeWithTag("history_expand_$id").performScrollTo().performClick()
-                compose.onNodeWithTag("history_processing_$id").assertExists()
-                compose.onNodeWithTag("cancel_processing_$id").assertDoesNotExist()
-                assertEquals(TextProcessingStatus.PROCESSING, repository.record(id)!!.processingStatus)
-            } finally {
-                instrumentation.runOnMainSync {
-                    androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
-                        .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
-                        .filterIsInstance<SavedRecordingsActivity>().forEach { it.finish() }
-                }
-                instrumentation.waitForIdleSync()
-            }
+            lateinit var activity: MainActivity
+            main.onActivity { activity = it; it.startActivity(HistoryNavigation.intent(it)) }
+            compose.onNodeWithTag("adaptive_root").assertExists()
+            main.onActivity { assertSame(activity, it) }
+            assertEquals(TextProcessingStatus.PROCESSING, repository.record(id)!!.processingStatus)
             compose.onNodeWithTag("cancel_processing_$id").performScrollTo().performClick()
             compose.waitUntil(15_000) { repository.record(id)!!.processingStatus == TextProcessingStatus.INTERRUPTED }
             assertEquals(1, calls)

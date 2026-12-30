@@ -66,6 +66,7 @@ fun DictationScreen(
     onRefreshTextModels: (() -> Unit)? = null,
     onOpenBilling: () -> Boolean = { false },
     offlineSettingsRequest: Int = 0,
+    historyNavigationRequest: String? = null,
     offlineModelReady: Boolean = false,
     localOnly: Boolean = false,
     onLocalOnlyChanged: ((Boolean) -> Boolean)? = null,
@@ -90,6 +91,16 @@ fun DictationScreen(
     var controlsOpen by remember(state.audioBusy) { mutableStateOf(false) }
     val scroll = rememberScrollState()
     LaunchedEffect(offlineSettingsRequest) { if (offlineSettingsRequest > 0) settingsOpen = true }
+    // Do not close settings just because a handled history request survived recreation.
+    var closedForRequest by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(historyNavigationRequest) {
+        if (historyNavigationRequest != null && historyNavigationRequest != closedForRequest) {
+            focus.clearFocus()
+            keyboard?.hide()
+            settingsOpen = false
+            closedForRequest = historyNavigationRequest
+        }
+    }
     LaunchedEffect(settingsOpen) { scroll.scrollTo(0); onSettingsVisibilityChanged(settingsOpen) }
     DisposableEffect(Unit) { onDispose { onSettingsVisibilityChanged(false) } }
     BackHandler(settingsOpen) { settingsOpen = false }

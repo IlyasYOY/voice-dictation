@@ -92,7 +92,7 @@ class HistoryCapacityRuntimeTest {
     }
     @Test fun sharedHistoryCanIncreaseLimitAndSettingSurvivesActivityRecreation() {
         instrumentation.runOnMainSync { seed(true); store.setHistoryLimit(1) }
-        ActivityScenario.launch(SavedRecordingsActivity::class.java).use { scenario ->
+        ActivityScenario.launch<MainActivity>(HistoryNavigation.intent(context)).use { scenario ->
             compose.onNodeWithTag("history_capacity_notice").assertIsDisplayed()
             compose.onNodeWithTag("capacity_open_limit").performClick()
             compose.onNodeWithTag("history_limit_input").performTextReplacement("2")

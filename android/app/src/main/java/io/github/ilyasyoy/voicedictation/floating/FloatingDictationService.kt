@@ -436,7 +436,7 @@ class FloatingDictationService : AccessibilityService() {
         }
     }
     private fun openSetup() { startActivity(Intent(this, FloatingSetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    private fun openRecovery() { startActivity(Intent(this,io.github.ilyasyoy.voicedictation.SavedRecordingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    private fun openRecovery() { startActivity(io.github.ilyasyoy.voicedictation.HistoryNavigation.intent(this)) }
     fun disableFromUser() { closeSession(); disableSelf() }
     override fun onInterrupt() { Diagnostics.record(DiagnosticArea.OVERLAY, DiagnosticAction.INTERRUPT); closeSession() }
     override fun onUnbind(intent: Intent?): Boolean { Diagnostics.record(DiagnosticArea.OVERLAY, DiagnosticAction.UNBIND); closeSession(); return super.onUnbind(intent) }
